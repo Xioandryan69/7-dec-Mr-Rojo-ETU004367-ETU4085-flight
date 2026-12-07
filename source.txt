@@ -1,0 +1,979 @@
+==================================================
+EXPORT COMPLET DU PROJET
+Date : lun. 07 déc. 2026 22:09:19 EAT
+Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4146-flight
+==================================================
+
+
+==================================================
+FICHIER : ./app/bootstrap.php
+==================================================
+<?php
+require_once __DIR__ . '/config.php';
+
+Flight::register('db', 'PDO', array(
+    "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=" . DB_CHARSET,
+    DB_USER,
+    DB_PASS,
+    array(
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+    )
+));
+
+Flight::set('flight.views.path', __DIR__ . '/views');
+
+require_once __DIR__ . '/routes.php';
+
+
+==================================================
+FICHIER : ./app/config.php
+==================================================
+<?php
+define('DB_HOST', 'localhost');
+define('DB_NAME', 'tp_validation');
+define('DB_USER', 'root');
+define('DB_PASS', '');
+define('DB_CHARSET', 'utf8mb4');
+
+
+==================================================
+FICHIER : ./app/controllers/AuthController.php
+==================================================
+<?php
+class AuthController {
+
+  public static function showRegister() {
+    Flight::render('auth/register', [
+      'values' => ['nom'=>'','prenom'=>'','email'=>'','telephone'=>''],
+      'errors' => ['nom'=>'','prenom'=>'','email'=>'','password'=>'','confirm_password'=>'','telephone'=>''],
+      'success' => false
+    ]);
+  }
+
+  public static function validateRegisterAjax() {
+    header('Content-Type: application/json; charset=utf-8');
+
+    try {
+      $pdo  = Flight::db();
+      $repo = new UserRepository($pdo);
+
+      $req = Flight::request();
+
+      $input = [
+        'nom' => $req->data->nom,
+        'prenom' => $req->data->prenom,
+        'email' => $req->data->email,
+        'password' => $req->data->password,
+        'confirm_password' => $req->data->confirm_password,
+        'telephone' => $req->data->telephone,
+      ];
+
+      $res = Validator::validateRegister($input, $repo);
+
+      Flight::json([
+        'ok' => $res['ok'],
+        'errors' => $res['errors'],
+        'values' => $res['values'],
+      ]);
+    } catch (Throwable $e) {
+      http_response_code(500);
+      Flight::json([
+        'ok' => false,
+        'errors' => ['_global' => 'Erreur serveur lors de la validation.'],
+        'values' => []
+      ]);
+    }
+  }
+
+  public static function postRegister() {
+    $pdo  = Flight::db();
+    $repo = new UserRepository($pdo);
+    $svc  = new UserService($repo);
+
+    $req = Flight::request();
+
+    $input = [
+      'nom' => $req->data->nom,
+      'prenom' => $req->data->prenom,
+      'email' => $req->data->email,
+      'password' => $req->data->password,
+      'confirm_password' => $req->data->confirm_password,
+      'telephone' => $req->data->telephone,
+    ];
+
+    $res = Validator::validateRegister($input, $repo);
+
+    if ($res['ok']) {
+      $svc->register($res['values'], (string)$input['password']);
+      Flight::render('auth/register', [
+        'values' => ['nom'=>'','prenom'=>'','email'=>'','telephone'=>''],
+        'errors' => ['nom'=>'','prenom'=>'','email'=>'','password'=>'','confirm_password'=>'','telephone'=>''],
+        'success' => true
+      ]);
+      return;
+    }
+
+    Flight::render('auth/register', [
+      'values' => $res['values'],
+      'errors' => $res['errors'],
+      'success' => false
+    ]);
+  }
+}
+
+
+==================================================
+FICHIER : ./app/repositories/UserRepository.php
+==================================================
+<?php
+class UserRepository {
+  private $pdo;
+  public function __construct(PDO $pdo) { $this->pdo = $pdo; }
+
+  public function emailExists($email) {
+    $st = $this->pdo->prepare("SELECT 1 FROM users WHERE email=? LIMIT 1");
+    $st->execute([(string)$email]);
+    return (bool)$st->fetchColumn();
+  }
+
+  public function create($nom, $prenom, $email, $hash, $telephone) {
+    $st = $this->pdo->prepare("
+      INSERT INTO users(nom, prenom, email, password_hash, telephone)
+      VALUES(?,?,?,?,?)
+    ");
+    $st->execute([(string)$nom, (string)$prenom, (string)$email, (string)$hash, (string)$telephone]);
+    return $this->pdo->lastInsertId();
+  }
+}
+
+
+==================================================
+FICHIER : ./app/routes.php
+==================================================
+<?php
+require_once __DIR__ . '/controllers/AuthController.php';
+require_once __DIR__ . '/services/Validator.php';
+require_once __DIR__ . '/services/UserService.php';
+require_once __DIR__ . '/repositories/UserRepository.php';
+
+Flight::route('GET /register', ['AuthController', 'showRegister']);
+Flight::route('POST /register', ['AuthController', 'postRegister']);
+Flight::route('POST /api/validate/register', ['AuthController', 'validateRegisterAjax']);
+
+
+==================================================
+FICHIER : ./app/services/UserService.php
+==================================================
+<?php
+class UserService {
+  private $repo;
+  public function __construct(UserRepository $repo) { $this->repo = $repo; }
+
+  public function register(array $values, $plainPassword) {
+    $hash = password_hash((string)$plainPassword, PASSWORD_DEFAULT);
+    return $this->repo->create(
+      $values['nom'], $values['prenom'], $values['email'], $hash, $values['telephone']
+    );
+  }
+}
+
+
+==================================================
+FICHIER : ./app/services/Validator.php
+==================================================
+<?php
+class Validator {
+
+  public static function normalizeTelephone($tel) {
+    return preg_replace('/\s+/', '', trim((string)$tel));
+  }
+
+  public static function validateRegister(array $input, UserRepository $repo = null) {
+    $errors = [
+      'nom' => '', 'prenom' => '', 'email' => '',
+      'password' => '', 'confirm_password' => '', 'telephone' => ''
+    ];
+
+    $values = [
+      'nom' => trim((string)($input['nom'] ?? '')),
+      'prenom' => trim((string)($input['prenom'] ?? '')),
+      'email' => trim((string)($input['email'] ?? '')),
+      'telephone' => self::normalizeTelephone($input['telephone'] ?? ''),
+    ];
+
+    $password = (string)($input['password'] ?? '');
+    $confirm  = (string)($input['confirm_password'] ?? '');
+
+    if (mb_strlen($values['nom']) < 2) $errors['nom'] = "Le nom doit contenir au moins 2 caractères.";
+    if (mb_strlen($values['prenom']) < 2) $errors['prenom'] = "Le prénom doit contenir au moins 2 caractères.";
+
+    if ($values['email'] === '') $errors['email'] = "L'email est obligatoire.";
+    elseif (!filter_var($values['email'], FILTER_VALIDATE_EMAIL))
+      $errors['email'] = "L'email n'est pas valide (ex: nom@domaine.com).";
+
+    if (strlen($password) < 8) $errors['password'] = "Le mot de passe doit contenir au moins 8 caractères.";
+
+    if (strlen($confirm) < 8) $errors['confirm_password'] = "Veuillez confirmer le mot de passe (min 8 caractères).";
+    elseif ($password !== $confirm) {
+      $errors['confirm_password'] = "Les mots de passe ne correspondent pas.";
+      if ($errors['password'] === '') $errors['password'] = "Vérifiez le mot de passe et sa confirmation.";
+    }
+
+    $tel = $values['telephone'];
+    if (strlen($tel) < 8 || strlen($tel) > 15) $errors['telephone'] = "Le téléphone doit contenir entre 8 et 15 chiffres.";
+    elseif (!preg_match('/^[0-9]+$/', $tel)) $errors['telephone'] = "Le téléphone ne doit contenir que des chiffres.";
+
+    if ($repo && $errors['email'] === '' && $repo->emailExists($values['email'])) {
+      $errors['email'] = "Cet email est déjà utilisé.";
+    }
+
+    $ok = true;
+    foreach ($errors as $m) { if ($m !== '') { $ok = false; break; } }
+
+    return ['ok' => $ok, 'errors' => $errors, 'values' => $values];
+  }
+}
+
+
+==================================================
+FICHIER : ./app/views/auth/register.php
+==================================================
+<?php
+function e($v){ return htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8'); }
+function cls_invalid($errors, $field){ return ($errors[$field] ?? '') !== '' ? 'is-invalid' : ''; }
+?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Inscription</title>
+  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+<div class="container mt-5">
+  <div class="row justify-content-center">
+    <div class="col-md-6">
+      <div class="card">
+        <div class="card-header text-center"><h4>Inscription utilisateur</h4></div>
+        <div class="card-body">
+
+          <?php if (!empty($success)): ?>
+            <div class="alert alert-success">Inscription réussie ✅</div>
+          <?php endif; ?>
+
+          <form id="registerForm" method="post" action="/register" novalidate>
+            <div id="formStatus" class="alert d-none"></div>
+
+            <div class="mb-3">
+              <label for="nom" class="form-label">Nom</label>
+              <input id="nom" name="nom" class="form-control <?= cls_invalid($errors,'nom') ?>" value="<?= e($values['nom'] ?? '') ?>">
+              <div class="invalid-feedback" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="prenom" class="form-label">Prénom</label>
+              <input id="prenom" name="prenom" class="form-control <?= cls_invalid($errors,'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>">
+              <div class="invalid-feedback" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="email" class="form-label">Email</label>
+              <input id="email" name="email" class="form-control <?= cls_invalid($errors,'email') ?>" value="<?= e($values['email'] ?? '') ?>">
+              <div class="invalid-feedback" id="emailError"><?= e($errors['email'] ?? '') ?></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="password" class="form-label">Mot de passe</label>
+              <input id="password" name="password" type="password" class="form-control <?= cls_invalid($errors,'password') ?>">
+              <div class="invalid-feedback" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="confirm_password" class="form-label">Confirmation</label>
+              <input id="confirm_password" name="confirm_password" type="password" class="form-control <?= cls_invalid($errors,'confirm_password') ?>">
+              <div class="invalid-feedback" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="telephone" class="form-label">Téléphone</label>
+              <input id="telephone" name="telephone" class="form-control <?= cls_invalid($errors,'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>">
+              <div class="invalid-feedback" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
+            </div>
+
+            <button class="btn btn-primary w-100" type="submit">S'inscrire</button>
+          </form>
+
+          <script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
+
+
+==================================================
+FICHIER : ./database/database.sql
+==================================================
+-- sqlite  ajouter foreign key et aussi les contraintes et les auto incrementes 
+CREATE TABLE Role (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);
+INSERT INTO Role (libelle)
+VALUES (
+        'visiteur'),
+        ('Utilisateur'),
+        ('Gestionnaire'),
+        ('Administrateur');
+
+
+CREATE TABLE Users (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    firstname TEXT NOT NULL,
+    password TEXT NOT NULL,
+    email TEXT NOT NULL,
+    roleid INTEGER,
+    FOREIGN KEY(roleid) REFERENCES Role(id)
+);
+
+INSERT INTO Users(name,firstname,password,email,roleid) VALUES 
+('test','test','test','test@gmail.com',4);
+
+CREATE  TABLE TypeClient (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);      
+
+INSERT INTO TypeClient(libelle) VALUES('eleves'),('universitaires'),('entreprises'),('particuliers');
+CREATE TABLE Client(
+
+        id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    firstname TEXT NOT NULL,
+    password TEXT NOT NULL,
+    email TEXT NOT NULL,
+    typeid INTEGER,
+    FOREIGN KEY(typeid) REFERENCES TypeClient(id)
+);
+CREATE TABLE CategorieProduit(
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);
+INSERT INTO CategorieProduit (libelle) VALUES('scolaires');
+CREATE TABLE Produit(
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL,
+    categorieProduitId INTEGER ,
+    description TEXT NOT NULL,
+
+    FOREIGN KEY(categorieProduitId) REFERENCES CategorieProduit(id)
+);
+CREATE TABLE HistoriqueProduit (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL,
+    ProduitId  INTEGER,
+    dateDebut  TIMESTAMP,
+    prixProduit  DECIMAL(10,2),
+    FOREIGN KEY(ProduitId) REFERENCES Produit(id)
+);
+
+CREATE TABLE Commande(
+   id INTEGER PRIMARY KEY,
+    date TIMESTAMP,
+    clientid INTEGER,
+    FOREIGN KEY(clientid) REFERENCES Client(id)
+);
+
+CREATE TABLE  LigneCommande(
+    id INTEGER PRIMARY KEY,
+    idCommande  INTEGER,
+    idProduit INTEGER,
+    prixProduit DECIMAL(10,2),
+    quantite  INTEGER,
+    FOREIGN KEY(idCommande) REFERENCES Commande(id),
+     FOREIGN KEY(idProduit) REFERENCES Produit(id)
+);
+
+==================================================
+FICHIER : ./database/data.sql
+==================================================
+
+
+==================================================
+FICHIER : ./documentation/Flightphp-Avancement-20260712.md
+==================================================
+# Suivi d'avancement du binôme
+
+> Fichier à remplir au fil du projet et à rendre au format Markdown.
+> Garder la structure telle quelle : remplacer uniquement les champs `…` et cocher les cases `[x]`.
+
+## Identité du binôme
+
+| Champ                                       | Valeur                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                   |
+| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                                |
+| Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                                |
+| ETU 2 (numéro étudiant du membre 2)       | ETU004146                                                                                                                                |
+| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                                |
+| Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4146-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight)                          |
+| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight)  |
+
+**Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
+
+---
+
+## Vue d'ensemble
+
+| # | Étape                                                | Statut   | Date de fin |
+| - | ----------------------------------------------------- | -------- | ----------- |
+| 1 | Organisation du binôme                               | À faire | 14:30       |
+| 2 | Environnement installé                               | À faire | 14:59       |
+| 3 | Premier « Hello » avec Flight                       | À faire | 15:33       |
+| 4 | Cahier des charges lu et note de recherche commencée | À faire | 15:33       |
+| 5 | Modèle de données et base SQLite                    | À faire | 16:19       |
+| 6 | Première entité de bout en bout (clients)           | À faire | …          |
+| 7 | Authentification et rôles                            | À faire | …          |
+| 8 | Maquettes et retours visuels                          | À faire | …          |
+| 9 | Jalon de fin de séance                               | À faire | …          |
+
+---
+
+## Étape 1 : Organisation du binôme
+
+- [ ] Contexte et nom du projet choisis
+- [ ] Dépôt Git partagé créé, les deux membres y ont accès
+- [ ] `.gitignore` en place (au minimum `vendor/`)
+- [ ] Règles de travail écrites (branches, messages de commit)
+
+**Répartition du travail pour cette étape :** …
+
+solp
+
+**Difficultés rencontrées :** …
+
+absence du binome
+
+---
+
+## Étape 2 : Environnement
+
+- [ ] PHP installé (version : …)
+- [ ] Composer installé (version : …)
+- [ ] Extension `pdo_sqlite` présente (vérifiée avec `php -m`)
+- [ ] Environnement identique ou comparable chez les deux membres
+
+**Difficultés rencontrées et solutions trouvées :** …
+
+---
+
+## Étape 3 : Premier « Hello » avec Flight
+
+- [ ] FlightPHP installé
+- [ ] Une première route répond dans le navigateur
+- [ ] Choix de départ : minimal / squelette (barrer la mention inutile)
+- [ ] Le rôle de chaque dossier ou fichier principal est compris
+
+**Explication, en 3 lignes, du chemin parcouru par une requête (navigateur, route, réponse) :**
+
+…
+
+---
+
+## Étape 4 : Cahier des charges et note de recherche
+
+- [ ] Cahier des charges lu par les deux membres
+- [ ] Rôles et droits de chaque rôle définis (tableau ci-dessous)
+- [ ] Réponses aux pistes de recherche commencées
+
+**Droits par rôle :**
+
+| Action | Visiteur | Utilisateur | Gestionnaire | Administrateur |
+| ------ | -------- | ----------- | ------------ | -------------- |
+| …     | …       | …          | …           | …             |
+
+**Pistes de recherche traitées :**
+
+| Piste | Réponse en 3 à 5 lignes | Source consultée |
+| ----- | ------------------------- | ----------------- |
+| …    | …                        | …                |
+
+---
+
+## Étape 5 : Modèle de données et base SQLite
+
+- [ ] Attributs, types, clés et contraintes définis pour chaque entité
+- [ ] Schéma du modèle dessiné (image ou fichier ajouté au dépôt)
+- [ ] Fichier `schema.sql` écrit
+- [ ] Fichier `seed.sql` avec des données de démonstration
+- [ ] Base SQLite créée à partir des scripts
+- [ ] Connexion PDO fonctionnelle
+
+**Entités retenues et choix importants (clés, contraintes, suppression logique ou non) :**
+
+…
+
+**Difficultés rencontrées :** …
+
+---
+
+## Étape 6 : Première entité de bout en bout (clients)
+
+| Fonction                                               | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------------------------ | ---- | ---- | ---------------------------------------- |
+| Liste                                                  | [ ]  | …   | …                                       |
+| Pagination                                             | [ ]  | …   | …                                       |
+| Détail                                                | [ ]  | …   | …                                       |
+| Page 404 pour un identifiant inexistant                | [ ]  | …   | …                                       |
+| Formulaire de création avec validation côté serveur | [ ]  | …   | …                                       |
+| Modification                                           | [ ]  | …   | …                                       |
+| Suppression avec confirmation                          | [ ]  | …   | …                                       |
+
+**Choix techniques justifiés (organisation du code, gestion des erreurs, validation) :**
+
+…
+
+---
+
+## Étape 7 : Authentification et rôles
+
+| Fonction                              | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Inscription                           | [ ]  | …   | …                                       |
+| Connexion avec mot de passe haché    | [ ]  | …   | …                                       |
+| Déconnexion                          | [ ]  | …   | …                                       |
+| Protection des pages selon le rôle   | [ ]  | …   | …                                       |
+| Contrôle des droits sur chaque route | [ ]  | …   | …                                       |
+
+**Test de sécurité réalisé (exemple : changer l'identifiant dans l'adresse) et résultat :**
+
+…
+
+---
+
+## Étape 8 : Maquettes et retours visuels
+
+- [ ] Croquis ou maquettes des écrans principaux ajoutés au dépôt
+- [ ] Messages de succès et d'erreur présents
+- [ ] État « liste vide » présent
+- [ ] Indicateur de chargement ou retour après une action
+
+**Décisions de design prises (couleurs, polices, composants) :** …
+
+---
+
+## Étape 9 : Jalon de fin de séance
+
+- [ ] Dépôt Git propre, avec un historique de commits lisible
+- [ ] `README` expliquant comment installer et lancer le projet
+- [ ] Base SQLite créée par script
+- [ ] Liste des clients affichée depuis la base
+
+**Adresse du dernier commit : …**
+
+---
+
+## Journal de séance
+
+Une ligne par séance de travail.
+
+| Date | Durée | Réalisé | Reste à faire | Blocages |
+| ---- | ------ | --------- | -------------- | -------- |
+| …   | …     | …        | …             | …       |
+
+---
+
+## Répartition globale du travail
+
+| Membre   | Principales contributions |
+| -------- | ------------------------- |
+| Membre 1 | …                        |
+| Membre 2 | …                        |
+
+---
+
+## Bilan du binôme
+
+**Points réussis :** …
+
+**Difficultés principales du projet :** …
+
+**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** …
+
+**Points à reprendre avec l'enseignant :** …
+
+
+==================================================
+FICHIER : ./export.sh
+==================================================
+#!/bin/bash
+
+OUTPUT_FILE="source.txt"
+
+# Réinitialiser le fichier
+> "$OUTPUT_FILE"
+
+echo "==================================================" >> "$OUTPUT_FILE"
+echo "EXPORT COMPLET DU PROJET" >> "$OUTPUT_FILE"
+echo "Date : $(date)" >> "$OUTPUT_FILE"
+echo "Répertoire : $(pwd)" >> "$OUTPUT_FILE"
+echo "==================================================" >> "$OUTPUT_FILE"
+echo "" >> "$OUTPUT_FILE"
+
+find . \
+    \( -path "./vendor" -o -path "./target" -o -path "./.git" \) -prune \
+    -o \
+    \( \
+        -name "*.java" -o \
+        -name "*.xml" -o \
+        -name "*.jsp" -o \
+        -name "*.html" -o \
+        -name "*.css" -o \
+        -name "*.js" -o \
+        -name "*.sql" -o \
+        -name "*.properties" -o \
+        -name "*.cfg" -o\
+        -name "*.txt" -o\
+        -name "*.txt" -o\
+        -name "*.md" -o\
+        -name "*.php" -o\
+        -name "*.sh" -o\
+        -name ".json" -o\
+        -name ".htaccess" \
+    \) \
+    -type f | sort | while read file
+do
+    echo "" >> "$OUTPUT_FILE"
+    echo "==================================================" >> "$OUTPUT_FILE"
+    echo "FICHIER : $file" >> "$OUTPUT_FILE"
+    echo "==================================================" >> "$OUTPUT_FILE"
+    cat "$file" >> "$OUTPUT_FILE"
+    echo "" >> "$OUTPUT_FILE"
+done
+
+echo "Export terminé dans $OUTPUT_FILE"
+
+==================================================
+FICHIER : ./.git
+==================================================
+
+
+==================================================
+FICHIER : ./public/css/bootstrap.min.css
+==================================================
+/* Placez bootstrap.min.css ici (offline). */
+
+
+==================================================
+FICHIER : ./public/.htaccess
+==================================================
+RewriteEngine On
+RewriteBase /flight-mvc-validation-skeleton/public/
+
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+RewriteRule ^ index.php [L]
+
+
+==================================================
+FICHIER : ./public/index.php
+==================================================
+<?php
+require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../app/bootstrap.php';
+
+Flight::start();
+
+
+==================================================
+FICHIER : ./public/js/validation-ajax.js
+==================================================
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.querySelector("#registerForm");
+  if (!form) return;
+
+  const statusBox = document.querySelector("#formStatus");
+
+  const map = {
+    nom: { input: "#nom", err: "#nomError" },
+    prenom: { input: "#prenom", err: "#prenomError" },
+    email: { input: "#email", err: "#emailError" },
+    password: { input: "#password", err: "#passwordError" },
+    confirm_password: { input: "#confirm_password", err: "#confirmPasswordError" },
+    telephone: { input: "#telephone", err: "#telephoneError" },
+  };
+
+  function setStatus(type, msg) {
+    if (!statusBox) return;
+    if (!msg) {
+      statusBox.className = "alert d-none";
+      statusBox.textContent = "";
+      return;
+    }
+    statusBox.className = `alert alert-${type}`;
+    statusBox.textContent = msg;
+  }
+
+  function clearFeedback() {
+    Object.keys(map).forEach((k) => {
+      const input = document.querySelector(map[k].input);
+      const err = document.querySelector(map[k].err);
+      input.classList.remove("is-invalid", "is-valid");
+      if (err) err.textContent = "";
+    });
+    setStatus(null, "");
+  }
+
+  function applyServerResult(data) {
+    if (data.values && data.values.telephone) {
+      document.querySelector("#telephone").value = data.values.telephone;
+    }
+
+    Object.keys(map).forEach((k) => {
+      const input = document.querySelector(map[k].input);
+      const err = document.querySelector(map[k].err);
+      const msg = (data.errors && data.errors[k]) ? data.errors[k] : "";
+
+      if (msg) {
+        input.classList.add("is-invalid");
+        input.classList.remove("is-valid");
+        if (err) err.textContent = msg;
+      } else {
+        input.classList.remove("is-invalid");
+        input.classList.add("is-valid");
+        if (err) err.textContent = "";
+      }
+    });
+
+    if (data.errors && data.errors._global) {
+      setStatus("warning", data.errors._global);
+    }
+  }
+
+  async function callValidate() {
+    const fd = new FormData(form);
+    const res = await fetch("/api/validate/register", {
+      method: "POST",
+      body: fd,
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    });
+    if (!res.ok) throw new Error("Erreur serveur lors de la validation.");
+    return res.json();
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearFeedback();
+
+    try {
+      const data = await callValidate();
+      applyServerResult(data);
+
+      if (data.ok) {
+        setStatus("success", "Validation OK ✅ Envoi en cours...");
+        form.submit();
+      } else {
+        setStatus("danger", "Veuillez corriger les erreurs.");
+      }
+    } catch (err) {
+      setStatus("warning", err.message || "Une erreur est survenue.");
+    }
+  });
+
+  Object.keys(map).forEach((k) => {
+    document.querySelector(map[k].input).addEventListener("blur", async () => {
+      try {
+        const data = await callValidate();
+        applyServerResult(data);
+      } catch (_) {}
+    });
+  });
+});
+
+
+==================================================
+FICHIER : ./README.md
+==================================================
+
+
+# projet Mr Rojo
+
+## Initialiser projet Mr Rojo
+
++ [X] ok
+
+## contexte
+
+[X]  contexte :magasin de  papeterie (commerce)
+    + [ ] Commerce
+    + [ ] But :vente prodiots (pour ecrire ,dessiner ,organuser )
+        + [ ]  **Exemples :** Papier (A4, A3), stylos, crayons, gélules, cahiers, carnets de
+dessin, classeurs, règles, scotch, ciseaux, post-it, marqueurs...
+        + [ ] produits reutilisables ,accessoires pour ordinateurs
+
+    + [ ] cibles :eleves(scolarites) ,etudiants(universite ) entreprisers (administratifs),particuliers (bricolage et loisirs )
+
++ [ ] magasin papeterie  :
+  + [ ] gestion stock produits services commandes
+  + [ ] gestion client
+
+## conception de la base de donnée
+
+
+
+
+## concept entre jeton et session
+
+Imaginez deux types de "passeports" pour entrer dans un bâtiment sécurisé.
+
+### 1. Le Session (La "Mémoire du Gardien")
+
+* **Comment ça marche ?** Imaginez un gardien qui **se souvient** de vous. Il ne vous
+  demande pas votre nom, mais il a une **liste** de tout le monde chez lui sur son
+  ordinateur ou dans sa base de données.
+* **L'astuce :** Le serveur (le gardien) vous donne un ticket (`session id`) quand
+  vous arrivez. Ce ticket est stocké par vous (dans un cookie), mais la **vérité**, c'est
+  que le gardien garde en tête qui êtes-vous à chaque fois.
+* **Problème :** Si le serveur doit vérifier votre identité, il doit regarder dans sa
+  base de données pour savoir si ce ticket est toujours actif. C'est une gestion "active"
+  par le serveur (C'est du **Stateful**).
+
+### 2. Le Jeton (La "Clé Autodocumentée")
+
+* **Comment ça marche ?** Imaginez que le gardien ne se souvient de personne. Il vous
+  donne juste une **clé digitale** (`token`). Cette clé contient toute l'information :
+  "C'est un utilisateur valid, c'est lui".
+* **L'astuce :** À chaque fois que vous entrez, vous montrez la clé au gardien. Il ne
+  regarde pas sa base de données pour vérifier qui vous êtes. Il vérifie juste la clé
+  qu'il vous a donnée (qu'elle n'a pas été cassée).
+* **Avantage :** C'est plus rapide car le serveur ne doit rien chercher en interne.
+  C'est une gestion "sans mémoire" par le serveur (C'est du **Stateless**).
+
+---
+
+### Résumé des différences clées
+
+| Caractéristique                                | Session                                                 | Jeton (ex: JWT)               |
+| :---------------------------------------------- | :------------------------------------------------------ | :---------------------------- |
+| **Qui se souvient de vous ?**             | Le **Serveur** (il met tout en base de données). | Pas                           |
+| le serveur, c'est le **Jeton lui-même**. |                                                         |                               |
+| **Si je perds mon ticket ?**              | La session est gâchée.                                | Il faut juste re-générer le |
+| jeton.                                          |                                                         |                               |
+| **Vitesse de réponse**                   | Plus lent (il doit chercher dans la DB).                | Plus rapide (le               |
+| jeton contient tout l'info).                    |                                                         |                               |
+| **D'où vient l'auth ?**                  | Souvent lié à une connexion web classique.            | Souvent utilisé              |
+| pour les API et le mobile.                      |                                                         |                               |
+
+### En résumé :
+
+* La **Session** = "Je me souviens de vous grâce au serveur". (Type Web Classique)
+* Le **Jeton** = "La preuve que vous êtes autorisé est écrite ici-même". (Type
+  API/Cloud)
+
+
++ [ ] conception de la base de donnée
+
+
+``` sql 
+-- sqlite  ajouter foreign key et aussi les contraintes et les auto incrementes 
+CREATE TABLE Role (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);
+INSERT INTO Role (libelle)
+VALUES (
+        'visiteur'),
+        ('Utilisateur'),
+        ('Gestionnaire'),
+        ('Administrateur');
+
+
+CREATE TABLE Users (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    firstname TEXT NOT NULL,
+    password TEXT NOT NULL,
+    email TEXT NOT NULL,
+    roleid INTEGER,
+    FOREIGN KEY(roleid) REFERENCES Role(id)
+);
+
+INSERT INTO Users(name,firstname,password,email,roleid) VALUES 
+('test','test','test','test@gmail.com',4);
+
+CREATE  TABLE TypeClient (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);      
+
+INSERT INTO TypeClient(libelle) VALUES('eleves'),('universitaires'),('entreprises'),('particuliers');
+CREATE TABLE Client(
+
+        id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    firstname TEXT NOT NULL,
+    password TEXT NOT NULL,
+    email TEXT NOT NULL,
+    typeid INTEGER,
+    FOREIGN KEY(typeid) REFERENCES TypeClient(id)
+);
+CREATE TABLE CategorieProduit(
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL
+);
+INSERT INTO CategorieProduit (libelle) VALUES('scolaires');
+CREATE TABLE Produit(
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL,
+    categorieProduitId INTEGER ,
+    description TEXT NOT NULL,
+
+    FOREIGN KEY(categorieProduitId) REFERENCES CategorieProduit(id)
+);
+CREATE TABLE HistoriqueProduit (
+    id INTEGER PRIMARY KEY,
+    libelle TEXT UNIQUE NOT NULL,
+    ProduitId  INTEGER,
+    dateDebut  TIMESTAMP,
+    prixProduit  DECIMAL(10,2),
+    FOREIGN KEY(ProduitId) REFERENCES Produit(id)
+);
+
+CREATE TABLE Commande(
+   id INTEGER PRIMARY KEY,
+    date TIMESTAMP,
+    clientid INTEGER,
+    FOREIGN KEY(clientid) REFERENCES Client(id)
+);
+
+CREATE TABLE  LigneCommande(
+    id INTEGER PRIMARY KEY,
+    idCommande  INTEGER,
+    idProduit INTEGER,
+    prixProduit DECIMAL(10,2),
+    quantite  INTEGER,
+    FOREIGN KEY(idCommande) REFERENCES Commande(id),
+     FOREIGN KEY(idProduit) REFERENCES Produit(id)
+);
+
+```
+
++ [ ] test ok 
++ [ ] 
+
+
+==================================================
+FICHIER : ./source.txt
+==================================================
+
+
+==================================================
+FICHIER : ./vendor
+==================================================
+
