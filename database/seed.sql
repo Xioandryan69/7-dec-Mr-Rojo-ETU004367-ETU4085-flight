@@ -6,7 +6,7 @@ INSERT OR IGNORE INTO Role (id, libelle) VALUES
     (3, 'Gestionnaire'),
     (4, 'Administrateur');
 
--- Mot de passe exemple haché (à générer avec password_hash() en PHP)
+-- Mot de passe exemple haché (à générer avec password_hash() en PHP) --password
 INSERT OR IGNORE INTO Users (nom, prenom, email, password_hash, telephone, role_id) VALUES
     ('Rakoto', 'Aina', 'admin@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0341234567', 4),
     ('Rabe', 'Soa', 'gestionnaire@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0331234567', 3),

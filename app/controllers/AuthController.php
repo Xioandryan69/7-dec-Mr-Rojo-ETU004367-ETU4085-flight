@@ -78,4 +78,70 @@ class AuthController {
       'success' => false
     ]);
   }
+
+  public static function showLogin(): void
+  {
+    AuthService::startSession();
+    $flash = $_SESSION['flash'] ?? null;
+    unset($_SESSION['flash']);
+
+    Flight::render('auth/login', [
+      'email' => '',
+      'error' => '',
+      'flash' => $flash,
+    ]);
+  }
+
+  public static function postLogin(): void
+  {
+    AuthService::startSession();
+    $req = Flight::request();
+    $email = trim((string)($req->data->email ?? ''));
+    $password = (string)($req->data->password ?? '');
+
+    if ($email === '' || $password === '') {
+      Flight::render('auth/login', [
+        'email' => $email,
+        'error' => 'Veuillez saisir votre adresse e-mail et votre mot de passe.',
+        'flash' => null,
+      ]);
+      return;
+    }
+
+    $repo = new UserRepository(Flight::db());
+    $user = $repo->findByEmail($email);
+
+    if (!$user || !password_verify($password, (string)$user['password_hash'])) {
+      Flight::render('auth/login', [
+        'email' => $email,
+        'error' => 'Identifiants incorrects.',
+        'flash' => null,
+      ]);
+      return;
+    }
+
+    if ((int)($user['actif'] ?? 1) !== 1) {
+      Flight::render('auth/login', [
+        'email' => $email,
+        'error' => 'Ce compte est désactivé. Contactez un administrateur.',
+        'flash' => null,
+      ]);
+      return;
+    }
+
+    AuthService::login($user);
+    $_SESSION['flash'] = [
+      'type' => 'success',
+      'message' => 'Connexion réussie. Bienvenue ' . $user['prenom'] . ' (' . $user['role_libelle'] . ').'
+    ];
+    Flight::redirect('/clients');
+  }
+
+  public static function logout(): void
+  {
+    AuthService::logout();
+    AuthService::startSession();
+    $_SESSION['flash'] = ['type' => 'info', 'message' => 'Vous êtes déconnecté.'];
+    Flight::redirect('/login');
+  }
 }

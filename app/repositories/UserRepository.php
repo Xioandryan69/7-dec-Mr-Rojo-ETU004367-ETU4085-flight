@@ -1,20 +1,57 @@
 <?php
-class UserRepository {
-  private $pdo;
-  public function __construct(PDO $pdo) { $this->pdo = $pdo; }
+class UserRepository
+{
+    private PDO $pdo;
 
-  public function emailExists($email) {
-    $st = $this->pdo->prepare("SELECT 1 FROM users WHERE email=? LIMIT 1");
-    $st->execute([(string)$email]);
-    return (bool)$st->fetchColumn();
-  }
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+    }
 
-  public function create($nom, $prenom, $email, $hash, $telephone) {
-    $st = $this->pdo->prepare("
-      INSERT INTO users(nom, prenom, email, password_hash, telephone)
-      VALUES(?,?,?,?,?)
-    ");
-    $st->execute([(string)$nom, (string)$prenom, (string)$email, (string)$hash, (string)$telephone]);
-    return $this->pdo->lastInsertId();
-  }
+    public function findByEmail(string $email): ?array
+    {
+        $sql = "
+            SELECT
+                u.id,
+                u.nom,
+                u.prenom,
+                u.email,
+                u.password_hash,
+                u.telephone,
+                u.role_id,
+                u.actif,
+                r.libelle AS role_libelle
+            FROM Users u
+            INNER JOIN Role r ON r.id = u.role_id
+            WHERE LOWER(u.email) = LOWER(:email)
+            LIMIT 1
+        ";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([':email' => $email]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function emailExists($email): bool
+    {
+        return $this->findByEmail((string)$email) !== null;
+    }
+
+    public function create($nom, $prenom, $email, $hash, $telephone, int $roleId = 2): int
+    {
+        $sql = "
+            INSERT INTO Users (nom, prenom, email, password_hash, telephone, role_id, actif)
+            VALUES (:nom, :prenom, :email, :password_hash, :telephone, :role_id, 1)
+        ";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([
+            ':nom' => (string)$nom,
+            ':prenom' => (string)$prenom,
+            ':email' => (string)$email,
+            ':password_hash' => (string)$hash,
+            ':telephone' => (string)$telephone,
+            ':role_id' => $roleId,
+        ]);
+        return (int)$this->pdo->lastInsertId();
+    }
 }
