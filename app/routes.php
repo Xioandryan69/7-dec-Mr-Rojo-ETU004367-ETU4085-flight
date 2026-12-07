@@ -9,6 +9,11 @@ require_once __DIR__ . '/services/ClientValidator.php';
 require_once __DIR__ . '/services/UserService.php';
 require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
+require_once __DIR__ . '/controllers/ProduitController.php';
+require_once __DIR__ . '/controllers/DashboardController.php';
+require_once __DIR__ . '/repositories/ProduitRepository.php';
+require_once __DIR__ . '/controllers/CommandeController.php';
+require_once __DIR__ . '/repositories/CommandeRepository.php';
 
 // Authentification
 Flight::route('GET /login', ['AuthController', 'showLogin']);
@@ -63,4 +68,28 @@ Flight::route('POST /clients/@id/delete', function ($id) {
 Flight::map('notFound', function () {
     http_response_code(404);
     Flight::render('errors/404');
+});
+Flight::route('GET /dashboard', function () {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    DashboardController::index();
+});
+
+Flight::route('GET /produits', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    ProduitController::index();
+});
+
+Flight::route('GET /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::index();
+});
+
+Flight::route('GET /commandes/create', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::createForm();
+});
+
+Flight::route('POST /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::store();
 });
