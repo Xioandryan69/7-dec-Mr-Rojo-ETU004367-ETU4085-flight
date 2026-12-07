@@ -25,9 +25,9 @@
 | - | ----------------------------------------------------- | -------- | ----------- |
 | 1 | Organisation du binôme                               | À faire | 14:30       |
 | 2 | Environnement installé                               | À faire | 14:59       |
-| 3 | Premier « Hello » avec Flight                       | À faire |             |
-| 4 | Cahier des charges lu et note de recherche commencée | À faire | …          |
-| 5 | Modèle de données et base SQLite                    | À faire | …          |
+| 3 | Premier « Hello » avec Flight                       | À faire | 15:33       |
+| 4 | Cahier des charges lu et note de recherche commencée | À faire | 15:33       |
+| 5 | Modèle de données et base SQLite                    | À faire | 16:19       |
 | 6 | Première entité de bout en bout (clients)           | À faire | …          |
 | 7 | Authentification et rôles                            | À faire | …          |
 | 8 | Maquettes et retours visuels                          | À faire | …          |
