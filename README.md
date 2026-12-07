@@ -1,18 +1,17 @@
-# projet Mr Rojo 
+# projet Mr Rojo
 
-
-
-## Initialiser projet Mr Rojo 
+## Initialiser projet Mr Rojo
 
 + [X] ok
 
-## contexte 
+## contexte
+
 [X]  contexte :magasin de  papeterie (commerce)
-    + [ ] Commerce 
+    + [ ] Commerce
     + [ ] But :vente prodiots (pour ecrire ,dessiner ,organuser )
-        + [ ]  **Exemples :** Papier (A4, A3), stylos, crayons, gélules, cahiers, carnets de 
+        + [ ]  **Exemples :** Papier (A4, A3), stylos, crayons, gélules, cahiers, carnets de
 dessin, classeurs, règles, scotch, ciseaux, post-it, marqueurs...
-        + [ ] produits reutilisables ,accessoires pour ordinateurs 
+        + [ ] produits reutilisables ,accessoires pour ordinateurs
 
     + [ ] cibles :eleves(scolarites) ,etudiants(universite ) entreprisers (administratifs),particuliers (bricolage et loisirs )
 
@@ -20,16 +19,12 @@ dessin, classeurs, règles, scotch, ciseaux, post-it, marqueurs...
   + [ ] gestion stock produits services commandes
   + [ ] gestion client
 
+## conception de la base de donnée
 
-
-
-## conception de la base de donnée 
-
-``` sql 
+```sql
 CREATE TABLE Role 
 (
-    
+  id PRIMA
+  
 );
-
-
 ```
