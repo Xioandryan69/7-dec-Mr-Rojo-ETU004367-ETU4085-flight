@@ -246,3 +246,42 @@ INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_uni
     (1, 3, 3, 1500, 4500),
     (2, 2, 5, 28000, 140000);
 ```
+
+
+
+
+
+
+-routes par defaut :"GET:/" en tant que visiteur
+visiteur :
+	-header :
+		-logo (Faculattif )
+		-barre recherche
+		-bouton vers login
+
+		-panier 0 par defaut visiteur
+
+		-identifiant utilisateur
+	body :
+		-filtre
+
+		-listes produits :
+			produit qunatite et bouton commander chacun
+	-
+
+login :
+	-tous les utilisateurs mais dans la base il y a deja
+	-utilisateur
+	administrateur
+inscription :
+	- visiteur seulement
+	-admin cree compte gestionnaire
+Gestionnaire :
+
+	-cree acticle modifier
+	-crud produit seulement gestionnaire
+
+	-
+administrateur ::
+	peut tout faire
+	** responsable de comptes et droits**
