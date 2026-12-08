@@ -43,7 +43,6 @@ class AuthController {
       ]);
     }
   }
-
   public static function postRegister() {
     $pdo  = Flight::db();
     $repo = new UserRepository($pdo);
