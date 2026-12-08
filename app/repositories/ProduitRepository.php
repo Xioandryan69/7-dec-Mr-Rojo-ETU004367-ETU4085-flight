@@ -10,166 +10,119 @@ class ProduitRepository
 
     public function getCategories(): array
     {
-        return $this->pdo->query("SELECT id, libelle FROM CategorieProduit ORDER BY libelle ASC")->fetchAll();
+        return $this->pdo->query("SELECT * FROM CategorieProduit ORDER BY libelle ASC")->fetchAll();
     }
 
-    public function countFiltered(string $search = '', ?int $categorieId = null): int
+    public function findFiltered(array $filters = []): array
     {
-        [$whereSql, $params] = $this->buildWhere($search, $categorieId);
-        $stmt = $this->pdo->prepare("SELECT COUNT(*) FROM Produit p {$whereSql}");
-        $stmt->execute($params);
-        return (int)$stmt->fetchColumn();
-    }
+        $where = ["p.deleted_at IS NULL"];
+        $params = [];
 
-    public function findFiltered(
-        int $limit,
-        int $offset,
-        string $search = '',
-        ?int $categorieId = null,
-        string $sort = 'id',
-        string $dir = 'DESC'
-    ): array {
-        [$whereSql, $params] = $this->buildWhere($search, $categorieId);
+        if (!empty($filters['q'])) {
+            $where[] = "(p.libelle LIKE :q OR p.reference LIKE :q OR p.description LIKE :q)";
+            $params[':q'] = '%' . trim($filters['q']) . '%';
+        }
+        if (!empty($filters['categorie_id'])) {
+            $where[] = "p.categorie_id = :cat";
+            $params[':cat'] = (int)$filters['categorie_id'];
+        }
+        if (isset($filters['prix_min']) && $filters['prix_min'] !== '') {
+            $where[] = "p.prix_unitaire >= :pmin";
+            $params[':pmin'] = (float)$filters['prix_min'];
+        }
+        if (isset($filters['prix_max']) && $filters['prix_max'] !== '') {
+            $where[] = "p.prix_unitaire <= :pmax";
+            $params[':pmax'] = (float)$filters['prix_max'];
+        }
+        if (!empty($filters['en_stock'])) {
+            $where[] = "p.stock > 0";
+        }
 
-        $allowedSort = [
-            'id' => 'p.id',
-            'libelle' => 'p.libelle',
-            'prix_unitaire' => 'p.prix_unitaire',
-            'stock' => 'p.stock',
-        ];
-        $orderCol = $allowedSort[$sort] ?? 'p.id';
-        $orderDir = strtoupper($dir) === 'ASC' ? 'ASC' : 'DESC';
+        $orderBy = "p.id DESC";
+        if (($filters['sort'] ?? '') === 'prix_asc') $orderBy = "p.prix_unitaire ASC";
+        if (($filters['sort'] ?? '') === 'prix_desc') $orderBy = "p.prix_unitaire DESC";
 
         $sql = "
-            SELECT
-                p.id,
-                p.reference,
-                p.libelle,
-                p.description,
-                p.prix_unitaire,
-                p.stock,
-                p.categorie_id,
-                c.libelle AS categorie_libelle
+            SELECT p.*, c.libelle AS categorie_libelle
             FROM Produit p
             INNER JOIN CategorieProduit c ON c.id = p.categorie_id
-            {$whereSql}
-            ORDER BY {$orderCol} {$orderDir}
-            LIMIT :limit OFFSET :offset
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY {$orderBy}
         ";
-
         $stmt = $this->pdo->prepare($sql);
-        foreach ($params as $k => $v) {
-            $stmt->bindValue($k, $v);
-        }
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $stmt->execute();
+        $stmt->execute($params);
         return $stmt->fetchAll();
     }
 
     public function findById(int $id): ?array
     {
-        $sql = "
+        $stmt = $this->pdo->prepare("
             SELECT p.*, c.libelle AS categorie_libelle
             FROM Produit p
             INNER JOIN CategorieProduit c ON c.id = p.categorie_id
             WHERE p.id = :id AND p.deleted_at IS NULL
-            LIMIT 1
-        ";
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([':id' => $id]);
-        $row = $stmt->fetch();
-        return $row ?: null;
-    }
-
-    public function getPriceHistory(int $produitId): array
-    {
-        $stmt = $this->pdo->prepare("
-            SELECT ancien_prix, nouveau_prix, date_changement
-            FROM HistoriqueProduit
-            WHERE produit_id = :id
-            ORDER BY date_changement DESC, id DESC
         ");
-        $stmt->execute([':id' => $produitId]);
-        return $stmt->fetchAll();
+        $stmt->execute([':id' => $id]);
+        return $stmt->fetch() ?: null;
     }
 
     public function create(array $data): int
     {
         $stmt = $this->pdo->prepare("
             INSERT INTO Produit (reference, libelle, description, prix_unitaire, stock, categorie_id)
-            VALUES (:reference, :libelle, :description, :prix_unitaire, :stock, :categorie_id)
+            VALUES (:ref, :lib, :desc, :prix, :stock, :cat)
         ");
         $stmt->execute([
-            ':reference' => $data['reference'],
-            ':libelle' => $data['libelle'],
-            ':description' => $data['description'] !== '' ? $data['description'] : null,
-            ':prix_unitaire' => (float)$data['prix_unitaire'],
+            ':ref' => trim($data['reference']),
+            ':lib' => trim($data['libelle']),
+            ':desc' => trim($data['description'] ?? ''),
+            ':prix' => (float)$data['prix_unitaire'],
             ':stock' => (int)$data['stock'],
-            ':categorie_id' => (int)$data['categorie_id'],
+            ':cat' => (int)$data['categorie_id'],
         ]);
         return (int)$this->pdo->lastInsertId();
     }
 
-    public function updateWithHistory(int $id, array $oldProduct, array $newData, ?int $userId = null): void
+    public function update(int $id, array $data, ?int $userId = null): bool
     {
-        $this->pdo->beginTransaction();
-        try {
-            $stmt = $this->pdo->prepare("
-                UPDATE Produit
-                SET reference = :reference,
-                    libelle = :libelle,
-                    description = :description,
-                    prix_unitaire = :prix_unitaire,
-                    stock = :stock,
-                    categorie_id = :categorie_id,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND deleted_at IS NULL
+        $old = $this->findById($id);
+        if (!$old) return false;
+
+        $newPrice = (float)$data['prix_unitaire'];
+        if ((float)$old['prix_unitaire'] !== $newPrice) {
+            $hist = $this->pdo->prepare("
+                INSERT INTO HistoriqueProduit (produit_id, ancien_prix, nouveau_prix, modifie_par_user_id)
+                VALUES (:pid, :oldp, :newp, :uid)
             ");
-            $stmt->execute([
-                ':id' => $id,
-                ':reference' => $newData['reference'],
-                ':libelle' => $newData['libelle'],
-                ':description' => $newData['description'] !== '' ? $newData['description'] : null,
-                ':prix_unitaire' => (float)$newData['prix_unitaire'],
-                ':stock' => (int)$newData['stock'],
-                ':categorie_id' => (int)$newData['categorie_id'],
+            $hist->execute([
+                ':pid' => $id,
+                ':oldp' => (float)$old['prix_unitaire'],
+                ':newp' => $newPrice,
+                ':uid' => $userId,
             ]);
-
-            if ((float)$oldProduct['prix_unitaire'] !== (float)$newData['prix_unitaire']) {
-                $hist = $this->pdo->prepare("
-                    INSERT INTO HistoriqueProduit (produit_id, ancien_prix, nouveau_prix, modifie_par_user_id)
-                    VALUES (:produit_id, :ancien_prix, :nouveau_prix, :user_id)
-                ");
-                $hist->execute([
-                    ':produit_id' => $id,
-                    ':ancien_prix' => (float)$oldProduct['prix_unitaire'],
-                    ':nouveau_prix' => (float)$newData['prix_unitaire'],
-                    ':user_id' => $userId,
-                ]);
-            }
-
-            $this->pdo->commit();
-        } catch (Throwable $e) {
-            $this->pdo->rollBack();
-            throw $e;
         }
+
+        $stmt = $this->pdo->prepare("
+            UPDATE Produit
+            SET reference = :ref, libelle = :lib, description = :desc,
+                prix_unitaire = :prix, stock = :stock, categorie_id = :cat,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id AND deleted_at IS NULL
+        ");
+        return $stmt->execute([
+            ':id' => $id,
+            ':ref' => trim($data['reference']),
+            ':lib' => trim($data['libelle']),
+            ':desc' => trim($data['description'] ?? ''),
+            ':prix' => $newPrice,
+            ':stock' => (int)$data['stock'],
+            ':cat' => (int)$data['categorie_id'],
+        ]);
     }
 
-    private function buildWhere(string $search, ?int $categorieId): array
+    public function softDelete(int $id): bool
     {
-        $where = ["p.deleted_at IS NULL"];
-        $params = [];
-
-        if ($search !== '') {
-            $where[] = "(p.reference LIKE :q OR p.libelle LIKE :q OR p.description LIKE :q)";
-            $params[':q'] = '%' . $search . '%';
-        }
-        if ($categorieId !== null && $categorieId > 0) {
-            $where[] = "p.categorie_id = :cat_id";
-            $params[':cat_id'] = $categorieId;
-        }
-
-        return ['WHERE ' . implode(' AND ', $where), $params];
+        $stmt = $this->pdo->prepare("UPDATE Produit SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id");
+        return $stmt->execute([':id' => $id]);
     }
 }
