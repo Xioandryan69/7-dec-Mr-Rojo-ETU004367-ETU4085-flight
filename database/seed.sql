@@ -34,6 +34,16 @@ INSERT OR IGNORE INTO Produit (reference, libelle, description, prix_unitaire, s
     ('PAP-003', 'Stylo bille bleu pointe moyenne', 'Encre fluide séchage rapide', 1200, 300, 1),
     ('PAP-004', 'Carnet de dessin A4 120g', '70 feuilles grain fin', 15000, 40, 3);
 
+
+INSERT OR IGNORE INTO images_produit (id, produit_id, chemin_image, est_principale, ordre, alt_texte) VALUES
+    (1, 1, '/uploads/produits/defaults/cahier-1.svg', 1, 1, 'Cahier 200 pages vue face'),
+    (2, 1, '/uploads/produits/defaults/cahier-2.svg', 0, 2, 'Cahier 200 pages grands carreaux intérieur'),
+    (3, 2, '/uploads/produits/defaults/ramette-a4.svg', 1, 1, 'Ramette papier A4 80g'),
+    (4, 3, '/uploads/produits/defaults/stylo-bleu.svg', 1, 1, 'Stylo bille bleu pointe moyenne'),
+    (5, 4, '/uploads/produits/defaults/carnet-dessin.svg', 1, 1, 'Carnet de dessin A4 120g');
+
+    
+
 INSERT OR IGNORE INTO Commande (numero_commande, client_id, user_id, statut, total_ttc) VALUES
     ('CMD-2026-0001', 1, 3, 'VALIDEE', 13500),
     ('CMD-2026-0002', 2, 2, 'LIVREE', 140000);

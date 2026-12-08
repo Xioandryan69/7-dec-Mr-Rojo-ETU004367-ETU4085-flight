@@ -115,6 +115,20 @@ CREATE TABLE IF NOT EXISTS AuditLog (
     FOREIGN KEY (user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
 );
 
+-- Table images_produit (1 produit peut avoir plusieurs images)
+CREATE TABLE IF NOT EXISTS images_produit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    produit_id INTEGER NOT NULL,
+    chemin_image TEXT NOT NULL,
+    est_principale INTEGER NOT NULL DEFAULT 0 CHECK (est_principale IN (0, 1)),
+    ordre INTEGER NOT NULL DEFAULT 1,
+    alt_texte TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_images_produit_pid ON images_produit(produit_id);
+
 -- Index utiles pour la recherche, le tri et les jointures
 CREATE INDEX IF NOT EXISTS idx_client_nom ON Client(nom);
 CREATE INDEX IF NOT EXISTS idx_client_type ON Client(type_client_id);

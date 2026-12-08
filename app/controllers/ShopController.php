@@ -18,6 +18,32 @@ class ShopController
         $produits = $repo->findFiltered($filters);
         $categories = $repo->getCategories();
 
+        $imgRepo = new ImageProduitRepository(Flight::db());
+        $groupedImages = $imgRepo->findAllGroupedByProduit();
+
+        foreach ($produits as &$prod) {
+            $pid = (int) $prod['id'];
+            if (!empty($groupedImages[$pid])) {
+                $prod['images'] = $groupedImages[$pid];
+            } else {
+                $defaultPath = ImageProduitService::ensureDefaultImage(
+                    $prod['libelle'],
+                    $prod['reference'],
+                    'default-prod-' . $pid . '.svg'
+                );
+                $prod['images'] = [
+                    [
+                        'id' => 0,
+                        'produit_id' => $pid,
+                        'chemin_image' => $defaultPath,
+                        'est_principale' => 1,
+                        'alt_texte' => $prod['libelle'],
+                    ]
+                ];
+            }
+        }
+        unset($prod);
+
         Flight::render('shop/index', [
             'pageTitle' => 'Catalogue Papeterie — Kibo Style',
             'produits' => $produits,
@@ -46,30 +72,33 @@ class ShopController
         $items = $payload['items'] ?? [];
 
         if (empty($items) && isset($payload['produit_id'])) {
-            $items = [['produit_id' => (int)$payload['produit_id'], 'quantite' => (int)($payload['quantite'] ?? 1)]];
+            $items = [['produit_id' => (int) $payload['produit_id'], 'quantite' => (int) ($payload['quantite'] ?? 1)]];
         }
 
         $repo = new ProduitRepository(Flight::db());
-        if (!isset($_SESSION['cart'])) $_SESSION['cart'] = [];
+        if (!isset($_SESSION['cart']))
+            $_SESSION['cart'] = [];
 
         $addedCount = 0;
         foreach ($items as $entry) {
-            $pid = (int)($entry['produit_id'] ?? 0);
-            $qte = (int)($entry['quantite'] ?? 0);
-            if ($pid <= 0 || $qte <= 0) continue;
+            $pid = (int) ($entry['produit_id'] ?? 0);
+            $qte = (int) ($entry['quantite'] ?? 0);
+            if ($pid <= 0 || $qte <= 0)
+                continue;
 
             $prod = $repo->findById($pid);
-            if (!$prod || (int)$prod['stock'] <= 0) continue;
+            if (!$prod || (int) $prod['stock'] <= 0)
+                continue;
 
             $currentQty = $_SESSION['cart'][$pid]['quantite'] ?? 0;
-            $newQty = min((int)$prod['stock'], $currentQty + $qte);
+            $newQty = min((int) $prod['stock'], $currentQty + $qte);
 
             $_SESSION['cart'][$pid] = [
                 'produit_id' => $pid,
                 'reference' => $prod['reference'],
                 'libelle' => $prod['libelle'],
-                'prix_unitaire' => (float)$prod['prix_unitaire'],
-                'stock_max' => (int)$prod['stock'],
+                'prix_unitaire' => (float) $prod['prix_unitaire'],
+                'stock_max' => (int) $prod['stock'],
                 'quantite' => $newQty,
             ];
             $addedCount++;
@@ -86,7 +115,7 @@ class ShopController
         if (!empty($payload['clear'])) {
             $_SESSION['cart'] = [];
         } elseif (!empty($payload['produit_id'])) {
-            unset($_SESSION['cart'][(int)$payload['produit_id']]);
+            unset($_SESSION['cart'][(int) $payload['produit_id']]);
         }
         self::getCartAjax();
     }
@@ -102,7 +131,7 @@ class ShopController
         }
 
         $payload = json_decode(file_get_contents('php://input'), true) ?: $_POST;
-        $clientId = (int)($payload['client_id'] ?? 0);
+        $clientId = (int) ($payload['client_id'] ?? 0);
         $cart = array_values($_SESSION['cart'] ?? []);
 
         if ($clientId <= 0) {

@@ -16,6 +16,9 @@ require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
 require_once __DIR__ . '/repositories/ProduitRepository.php';
 require_once __DIR__ . '/repositories/CommandeRepository.php';
+require_once __DIR__ . '/controllers/CommandeController.php';
+require_once __DIR__ . '/services/ImageProduitService.php';
+require_once __DIR__ . '/repositories/ImageProduitRepository.php';
 
 // 1. Route par défaut : Boutique Catalogue (Visiteur par défaut + tous rôles)
 Flight::route('GET /', ['ShopController', 'index']);
@@ -110,4 +113,30 @@ Flight::route('POST /clients/@id/delete', function ($id) {
 Flight::map('notFound', function () {
     http_response_code(404);
     Flight::render('errors/404');
+});
+Flight::route('POST /produits/@id/images', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::addImages((string)$id);
+});
+
+Flight::route('POST /produits/@id/images/@imgId/replace', function ($id, $imgId) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::replaceImage((string)$id, (string)$imgId);
+});
+
+Flight::route('POST /produits/@id/images/@imgId/delete', function ($id, $imgId) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::deleteImage((string)$id, (string)$imgId);
+});
+Flight::route('GET /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::index();
+});
+Flight::route('GET /commandes/create', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::createForm();
+});
+Flight::route('POST /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::store();
 });

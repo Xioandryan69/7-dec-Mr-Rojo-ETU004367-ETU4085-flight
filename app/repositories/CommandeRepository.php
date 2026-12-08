@@ -91,4 +91,98 @@ class CommandeRepository
         $stmt->execute();
         return $stmt->fetchAll();
     }
+    public function getActiveClients(): array
+    {
+        return $this->pdo->query("
+            SELECT id, nom, prenom
+            FROM Client
+            WHERE deleted_at IS NULL
+            ORDER BY nom ASC, prenom ASC
+        ")->fetchAll();
+    }
+
+    public function getActiveProduits(): array
+    {
+        return $this->pdo->query("
+            SELECT id, reference, libelle, prix_unitaire, stock
+            FROM Produit
+            WHERE deleted_at IS NULL
+            ORDER BY libelle ASC
+        ")->fetchAll();
+    }
+
+    public function countFiltered(string $search = '', string $statut = ''): int
+    {
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        $stmt = $this->pdo->prepare("
+            SELECT COUNT(*)
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            {$whereSql}
+        ");
+        $stmt->execute($params);
+        return (int)$stmt->fetchColumn();
+    }
+
+    public function findPaginated(int $limit, int $offset, string $search = '', string $statut = ''): array
+    {
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        $sql = "
+            SELECT
+                cmd.id,
+                cmd.numero_commande,
+                cmd.client_id,
+                c.nom AS client_nom,
+                c.prenom AS client_prenom,
+                cmd.statut,
+                cmd.total_ttc,
+                cmd.date_commande,
+                COUNT(lc.id) AS nb_lignes
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            LEFT JOIN LigneCommande lc ON lc.commande_id = cmd.id
+            {$whereSql}
+            GROUP BY cmd.id
+            ORDER BY cmd.id DESC
+            LIMIT :limit OFFSET :offset
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function createOrderWithLines(int $clientId, ?int $userId, array $items): array
+    {
+        $lines = [];
+        foreach ($items as $item) {
+            $lines[] = [
+                'produit_id' => (int)($item['produit_id'] ?? 0),
+                'quantite' => (int)($item['quantite'] ?? 0),
+            ];
+        }
+        return $this->createMultipleOrder($clientId, $userId, $lines);
+    }
+
+    private function buildOrderWhere(string $search, string $statut): array
+    {
+        $where = ["cmd.deleted_at IS NULL"];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = "(cmd.numero_commande LIKE :q OR c.nom LIKE :q OR c.prenom LIKE :q)";
+            $params[':q'] = '%' . $search . '%';
+        }
+        if ($statut !== '') {
+            $where[] = "cmd.statut = :statut";
+            $params[':statut'] = $statut;
+        }
+
+        return ['WHERE ' . implode(' AND ', $where), $params];
+    }
 }
