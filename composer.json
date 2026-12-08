@@ -1,6 +1,6 @@
 {
   "require": {
-    "flight/core": "^3.0"
+    "flightphp/core": "^3.0"
   },
   "autoload": {
     "classmap": [
