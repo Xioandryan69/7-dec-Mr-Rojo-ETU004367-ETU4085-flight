@@ -4,62 +4,104 @@ AuthService::startSession();
 
 require_once __DIR__ . '/controllers/AuthController.php';
 require_once __DIR__ . '/controllers/ClientController.php';
+require_once __DIR__ . '/controllers/ShopController.php';
+require_once __DIR__ . '/controllers/ProduitController.php';
+require_once __DIR__ . '/controllers/DashboardController.php';
+
 require_once __DIR__ . '/services/Validator.php';
 require_once __DIR__ . '/services/ClientValidator.php';
 require_once __DIR__ . '/services/UserService.php';
+
 require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
-require_once __DIR__ . '/controllers/ProduitController.php';
-require_once __DIR__ . '/controllers/DashboardController.php';
 require_once __DIR__ . '/repositories/ProduitRepository.php';
-require_once __DIR__ . '/controllers/CommandeController.php';
 require_once __DIR__ . '/repositories/CommandeRepository.php';
 
-// Authentification
+// 1. Route par défaut : Boutique Catalogue (Visiteur par défaut + tous rôles)
+Flight::route('GET /', ['ShopController', 'index']);
+
+// API AJAX Panier & Commande Multiple
+Flight::route('GET /api/cart', ['ShopController', 'getCartAjax']);
+Flight::route('POST /api/cart/add-multiple', ['ShopController', 'addMultipleToCartAjax']);
+Flight::route('POST /api/cart/remove', ['ShopController', 'removeCartItemAjax']);
+Flight::route('POST /api/orders/checkout-multiple', ['ShopController', 'checkoutMultipleAjax']);
+
+// 2. Authentification & Inscription (Inscription = Visiteur uniquement)
 Flight::route('GET /login', ['AuthController', 'showLogin']);
 Flight::route('POST /login', ['AuthController', 'postLogin']);
 Flight::route('GET /logout', ['AuthController', 'logout']);
-Flight::route('GET /register', ['AuthController', 'showRegister']);
-Flight::route('POST /register', ['AuthController', 'postRegister']);
+
+Flight::route('GET /register', function () {
+    if (AuthService::isLoggedIn()) { Flight::redirect('/'); return; }
+    AuthController::showRegister();
+});
+Flight::route('POST /register', function () {
+    if (AuthService::isLoggedIn()) { Flight::redirect('/'); return; }
+    AuthController::postRegister();
+});
 Flight::route('POST /api/validate/register', ['AuthController', 'validateRegisterAjax']);
 
-// Clients : lecture, création et modification accessibles à Utilisateur, Gestionnaire, Administrateur
+// 3. Gestionnaire & Administrateur : CRUD Articles / Produits uniquement
+Flight::route('GET /produits/manage', function () {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::manage();
+});
+Flight::route('POST /produits', function () {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::store();
+});
+Flight::route('POST /produits/@id', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::update((string)$id);
+});
+Flight::route('POST /produits/@id/delete', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::destroy((string)$id);
+});
+
+// 4. Administrateur uniquement : Dashboard, création compte Gestionnaire & droits
+Flight::route('GET /dashboard', function () {
+    AuthService::requireRoles(['Administrateur']);
+    DashboardController::index();
+});
+Flight::route('POST /dashboard/users/create', function () {
+    AuthService::requireRoles(['Administrateur']);
+    DashboardController::createManager();
+});
+Flight::route('POST /dashboard/users/@id/role', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    DashboardController::updateUserRole((string)$id);
+});
+
+// 5. Clients (Utilisateur, Gestionnaire, Administrateur)
 Flight::route('GET /clients', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::index();
 });
-
 Flight::route('GET /clients/create', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::createForm();
 });
-
 Flight::route('POST /clients', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::store();
 });
-
 Flight::route('GET /clients/@id', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::show((string)$id);
 });
-
 Flight::route('GET /clients/@id/edit', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::editForm((string)$id);
 });
-
 Flight::route('POST /clients/@id', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     ClientController::update((string)$id);
 });
-
-// Suppression réservée à Gestionnaire et Administrateur
 Flight::route('GET /clients/@id/delete', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ClientController::confirmDelete((string)$id);
 });
-
 Flight::route('POST /clients/@id/delete', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ClientController::destroy((string)$id);
@@ -68,28 +110,4 @@ Flight::route('POST /clients/@id/delete', function ($id) {
 Flight::map('notFound', function () {
     http_response_code(404);
     Flight::render('errors/404');
-});
-Flight::route('GET /dashboard', function () {
-    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    DashboardController::index();
-});
-
-Flight::route('GET /produits', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    ProduitController::index();
-});
-
-Flight::route('GET /commandes', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::index();
-});
-
-Flight::route('GET /commandes/create', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::createForm();
-});
-
-Flight::route('POST /commandes', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::store();
 });

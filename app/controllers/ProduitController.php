@@ -1,41 +1,46 @@
 <?php
 class ProduitController
 {
-    public static function index(): void
+    public static function manage(): void
     {
-        AuthService::startSession();
         $repo = new ProduitRepository(Flight::db());
-        $req = Flight::request();
+        $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : null;
+        $editProduit = $editId ? $repo->findById($editId) : null;
 
-        $search = trim((string)($req->query->q ?? ''));
-        $catId = isset($req->query->categorie_id) && $req->query->categorie_id !== '' ? (int)$req->query->categorie_id : null;
-        $sort = (string)($req->query->sort ?? 'id');
-        $dir = (string)($req->query->dir ?? 'DESC');
-        $page = max(1, (int)($req->query->page ?? 1));
-        $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
-
-        $total = $repo->countFiltered($search, $catId);
-        $totalPages = max(1, (int)ceil($total / $perPage));
-        $page = min($page, $totalPages);
-        $offset = ($page - 1) * $perPage;
-
-        $produits = $repo->findFiltered($perPage, $offset, $search, $catId, $sort, $dir);
-        $categories = $repo->getCategories();
-        $flash = $_SESSION['flash'] ?? null;
-        unset($_SESSION['flash']);
-
-        Flight::render('produits/index', [
-            'produits' => $produits,
-            'categories' => $categories,
-            'search' => $search,
-            'categorieId' => $catId,
-            'sort' => $sort,
-            'dir' => $dir,
-            'page' => $page,
-            'totalPages' => $totalPages,
-            'total' => $total,
-            'flash' => $flash,
-            'role' => AuthService::roleName(),
+        Flight::render('produits/manage', [
+            'pageTitle' => 'CRUD Articles — Gestionnaire',
+            'produits' => $repo->findFiltered(),
+            'categories' => $repo->getCategories(),
+            'editProduit' => $editProduit,
+            'flash' => $_SESSION['flash'] ?? null,
         ]);
+        unset($_SESSION['flash']);
+    }
+
+    public static function store(): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+        $repo->create($data);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article ajouté au catalogue.'];
+        Flight::redirect('/produits/manage');
+    }
+
+    public static function update(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+        $user = AuthService::currentUser();
+        $repo->update((int)$id, $data, $user['id'] ?? null);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
+        Flight::redirect('/produits/manage');
+    }
+
+    public static function destroy(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $repo->softDelete((int)$id);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article supprimé du catalogue.'];
+        Flight::redirect('/produits/manage');
     }
 }
