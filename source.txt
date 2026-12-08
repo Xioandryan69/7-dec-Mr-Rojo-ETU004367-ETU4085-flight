@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : lun. 07 déc. 2026 22:37:59 EAT
+Date : mar. 08 déc. 2026 10:56:58 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -395,6 +395,185 @@ class ClientController
 }
 
 ==================================================
+FICHIER : ./app/controllers/CommandeController.php
+==================================================
+<?php
+class CommandeController
+{
+    public static function index(): void
+    {
+        AuthService::startSession();
+        $repo = new CommandeRepository(Flight::db());
+        $req = Flight::request();
+
+        $search = trim((string)($req->query->q ?? ''));
+        $statut = trim((string)($req->query->statut ?? ''));
+        $page = max(1, (int)($req->query->page ?? 1));
+        $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
+
+        $total = $repo->countFiltered($search, $statut);
+        $totalPages = max(1, (int)ceil($total / $perPage));
+        $page = min($page, $totalPages);
+        $offset = ($page - 1) * $perPage;
+
+        $commandes = $repo->findPaginated($perPage, $offset, $search, $statut);
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+
+        Flight::render('commandes/index', [
+            'commandes' => $commandes,
+            'search' => $search,
+            'statut' => $statut,
+            'page' => $page,
+            'totalPages' => $totalPages,
+            'total' => $total,
+            'flash' => $flash,
+            'role' => AuthService::roleName(),
+        ]);
+    }
+
+    public static function createForm(): void
+    {
+        AuthService::startSession();
+        $repo = new CommandeRepository(Flight::db());
+
+        Flight::render('commandes/create', [
+            'clients' => $repo->getActiveClients(),
+            'produits' => $repo->getActiveProduits(),
+            'error' => '',
+        ]);
+    }
+
+    public static function store(): void
+    {
+        AuthService::startSession();
+        $repo = new CommandeRepository(Flight::db());
+        $req = Flight::request();
+
+        $clientId = (int)($req->data->client_id ?? 0);
+        $prodIds = (array)($req->data->produit_id ?? []);
+        $quantities = (array)($req->data->quantite ?? []);
+
+        if ($clientId <= 0) {
+            Flight::render('commandes/create', [
+                'clients' => $repo->getActiveClients(),
+                'produits' => $repo->getActiveProduits(),
+                'error' => 'Veuillez sélectionner un client.',
+            ]);
+            return;
+        }
+
+        // Regrouper les quantités par produit si sélectionné plusieurs fois
+        $aggregated = [];
+        foreach ($prodIds as $idx => $pid) {
+            $pidInt = (int)$pid;
+            $qtyInt = (int)($quantities[$idx] ?? 0);
+            if ($pidInt > 0 && $qtyInt > 0) {
+                $aggregated[$pidInt] = ($aggregated[$pidInt] ?? 0) + $qtyInt;
+            }
+        }
+
+        $items = [];
+        foreach ($aggregated as $pidInt => $qtyInt) {
+            $items[] = ['produit_id' => $pidInt, 'quantite' => $qtyInt];
+        }
+
+        try {
+            $user = AuthService::currentUser();
+            $repo->createOrderWithLines($clientId, $user['id'] ?? null, $items);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Commande enregistrée et stock mis à jour.'];
+            Flight::redirect('/commandes');
+        } catch (Throwable $e) {
+            Flight::render('commandes/create', [
+                'clients' => $repo->getActiveClients(),
+                'produits' => $repo->getActiveProduits(),
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+}
+
+==================================================
+FICHIER : ./app/controllers/DashboardController.php
+==================================================
+<?php
+class DashboardController
+{
+    public static function index(): void
+    {
+        $pdo = Flight::db();
+
+        $nbClients = (int)$pdo->query("SELECT COUNT(*) FROM Client WHERE deleted_at IS NULL")->fetchColumn();
+        $nbProduits = (int)$pdo->query("SELECT COUNT(*) FROM Produit WHERE deleted_at IS NULL")->fetchColumn();
+        $nbCommandes = (int)$pdo->query("SELECT COUNT(*) FROM Commande WHERE deleted_at IS NULL AND statut != 'ANNULEE'")->fetchColumn();
+        $caTotal = (float)$pdo->query("SELECT COALESCE(SUM(total_ttc), 0) FROM Commande WHERE deleted_at IS NULL AND statut != 'ANNULEE'")->fetchColumn();
+
+        $parTypeClient = $pdo->query("
+            SELECT t.libelle, COALESCE(SUM(cmd.total_ttc), 0) AS montant
+            FROM TypeClient t
+            LEFT JOIN Client c ON c.type_client_id = t.id AND c.deleted_at IS NULL
+            LEFT JOIN Commande cmd ON cmd.client_id = c.id AND cmd.deleted_at IS NULL AND cmd.statut != 'ANNULEE'
+            GROUP BY t.id, t.libelle
+            ORDER BY t.id ASC
+        ")->fetchAll();
+
+        Flight::render('dashboard/index', [
+            'nbClients' => $nbClients,
+            'nbProduits' => $nbProduits,
+            'nbCommandes' => $nbCommandes,
+            'caTotal' => $caTotal,
+            'parTypeClient' => $parTypeClient,
+            'user' => AuthService::currentUser(),
+        ]);
+    }
+}
+
+==================================================
+FICHIER : ./app/controllers/ProduitController.php
+==================================================
+<?php
+class ProduitController
+{
+    public static function index(): void
+    {
+        AuthService::startSession();
+        $repo = new ProduitRepository(Flight::db());
+        $req = Flight::request();
+
+        $search = trim((string)($req->query->q ?? ''));
+        $catId = isset($req->query->categorie_id) && $req->query->categorie_id !== '' ? (int)$req->query->categorie_id : null;
+        $sort = (string)($req->query->sort ?? 'id');
+        $dir = (string)($req->query->dir ?? 'DESC');
+        $page = max(1, (int)($req->query->page ?? 1));
+        $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
+
+        $total = $repo->countFiltered($search, $catId);
+        $totalPages = max(1, (int)ceil($total / $perPage));
+        $page = min($page, $totalPages);
+        $offset = ($page - 1) * $perPage;
+
+        $produits = $repo->findFiltered($perPage, $offset, $search, $catId, $sort, $dir);
+        $categories = $repo->getCategories();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+
+        Flight::render('produits/index', [
+            'produits' => $produits,
+            'categories' => $categories,
+            'search' => $search,
+            'categorieId' => $catId,
+            'sort' => $sort,
+            'dir' => $dir,
+            'page' => $page,
+            'totalPages' => $totalPages,
+            'total' => $total,
+            'flash' => $flash,
+            'role' => AuthService::roleName(),
+        ]);
+    }
+}
+
+==================================================
 FICHIER : ./app/repositories/ClientRepository.php
 ==================================================
 <?php
@@ -579,6 +758,376 @@ class ClientRepository
 }
 
 ==================================================
+FICHIER : ./app/repositories/CommandeRepository.php
+==================================================
+<?php
+class CommandeRepository
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+    }
+
+    public function getActiveClients(): array
+    {
+        return $this->pdo->query("
+            SELECT id, nom, prenom
+            FROM Client
+            WHERE deleted_at IS NULL
+            ORDER BY nom ASC, prenom ASC
+        ")->fetchAll();
+    }
+
+    public function getActiveProduits(): array
+    {
+        return $this->pdo->query("
+            SELECT id, reference, libelle, prix_unitaire, stock
+            FROM Produit
+            WHERE deleted_at IS NULL
+            ORDER BY libelle ASC
+        ")->fetchAll();
+    }
+
+    public function countFiltered(string $search = '', string $statut = ''): int
+    {
+        [$whereSql, $params] = $this->buildWhere($search, $statut);
+        $stmt = $this->pdo->prepare("
+            SELECT COUNT(*)
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            {$whereSql}
+        ");
+        $stmt->execute($params);
+        return (int)$stmt->fetchColumn();
+    }
+
+    public function findPaginated(int $limit, int $offset, string $search = '', string $statut = ''): array
+    {
+        [$whereSql, $params] = $this->buildWhere($search, $statut);
+        $sql = "
+            SELECT
+                cmd.id,
+                cmd.numero_commande,
+                cmd.client_id,
+                c.nom AS client_nom,
+                c.prenom AS client_prenom,
+                cmd.statut,
+                cmd.total_ttc,
+                cmd.date_commande,
+                COUNT(lc.id) AS nb_lignes
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            LEFT JOIN LigneCommande lc ON lc.commande_id = cmd.id
+            {$whereSql}
+            GROUP BY cmd.id
+            ORDER BY cmd.id DESC
+            LIMIT :limit OFFSET :offset
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function createOrderWithLines(int $clientId, ?int $userId, array $items): int
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $totalTtc = 0.0;
+            $preparedLines = [];
+
+            $prodStmt = $this->pdo->prepare("
+                SELECT id, libelle, prix_unitaire, stock
+                FROM Produit
+                WHERE id = :id AND deleted_at IS NULL
+                LIMIT 1
+            ");
+
+            foreach ($items as $item) {
+                $prodId = (int)($item['produit_id'] ?? 0);
+                $qty = (int)($item['quantite'] ?? 0);
+                if ($prodId <= 0 || $qty <= 0) {
+                    continue;
+                }
+
+                $prodStmt->execute([':id' => $prodId]);
+                $prod = $prodStmt->fetch();
+                if (!$prod) {
+                    throw new RuntimeException("Produit introuvable (#{$prodId}).");
+                }
+                if ((int)$prod['stock'] < $qty) {
+                    throw new RuntimeException("Stock insuffisant pour « {$prod['libelle']} » (disponible : {$prod['stock']}).");
+                }
+
+                $unitPrice = (float)$prod['prix_unitaire'];
+                $sousTotal = $unitPrice * $qty;
+                $totalTtc += $sousTotal;
+
+                $preparedLines[] = [
+                    'produit_id' => $prodId,
+                    'quantite' => $qty,
+                    'prix_unitaire' => $unitPrice,
+                    'sous_total' => $sousTotal,
+                ];
+            }
+
+            if (empty($preparedLines)) {
+                throw new InvalidArgumentException("Ajoutez au moins un article avec une quantité supérieure à 0.");
+            }
+
+            $numero = 'CMD-' . date('Ymd-His') . '-' . random_int(10, 99);
+
+            $insCmd = $this->pdo->prepare("
+                INSERT INTO Commande (numero_commande, client_id, user_id, statut, total_ttc)
+                VALUES (:numero, :client_id, :user_id, 'VALIDEE', :total_ttc)
+            ");
+            $insCmd->execute([
+                ':numero' => $numero,
+                ':client_id' => $clientId,
+                ':user_id' => $userId,
+                ':total_ttc' => $totalTtc,
+            ]);
+            $commandeId = (int)$this->pdo->lastInsertId();
+
+            $insLine = $this->pdo->prepare("
+                INSERT INTO LigneCommande (commande_id, produit_id, quantite, prix_unitaire, sous_total)
+                VALUES (:commande_id, :produit_id, :quantite, :prix_unitaire, :sous_total)
+            ");
+
+            $updStock = $this->pdo->prepare("
+                UPDATE Produit
+                SET stock = stock - :qty, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :produit_id
+            ");
+
+            foreach ($preparedLines as $line) {
+                $insLine->execute([
+                    ':commande_id' => $commandeId,
+                    ':produit_id' => $line['produit_id'],
+                    ':quantite' => $line['quantite'],
+                    ':prix_unitaire' => $line['prix_unitaire'],
+                    ':sous_total' => $line['sous_total'],
+                ]);
+
+                $updStock->execute([
+                    ':qty' => $line['quantite'],
+                    ':produit_id' => $line['produit_id'],
+                ]);
+            }
+
+            $this->pdo->commit();
+            return $commandeId;
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private function buildWhere(string $search, string $statut): array
+    {
+        $where = ["cmd.deleted_at IS NULL"];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = "(cmd.numero_commande LIKE :q OR c.nom LIKE :q OR c.prenom LIKE :q)";
+            $params[':q'] = '%' . $search . '%';
+        }
+        if ($statut !== '') {
+            $where[] = "cmd.statut = :statut";
+            $params[':statut'] = $statut;
+        }
+
+        return ['WHERE ' . implode(' AND ', $where), $params];
+    }
+}
+
+==================================================
+FICHIER : ./app/repositories/ProduitRepository.php
+==================================================
+<?php
+class ProduitRepository
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+    }
+
+    public function getCategories(): array
+    {
+        return $this->pdo->query("SELECT id, libelle FROM CategorieProduit ORDER BY libelle ASC")->fetchAll();
+    }
+
+    public function countFiltered(string $search = '', ?int $categorieId = null): int
+    {
+        [$whereSql, $params] = $this->buildWhere($search, $categorieId);
+        $stmt = $this->pdo->prepare("SELECT COUNT(*) FROM Produit p {$whereSql}");
+        $stmt->execute($params);
+        return (int)$stmt->fetchColumn();
+    }
+
+    public function findFiltered(
+        int $limit,
+        int $offset,
+        string $search = '',
+        ?int $categorieId = null,
+        string $sort = 'id',
+        string $dir = 'DESC'
+    ): array {
+        [$whereSql, $params] = $this->buildWhere($search, $categorieId);
+
+        $allowedSort = [
+            'id' => 'p.id',
+            'libelle' => 'p.libelle',
+            'prix_unitaire' => 'p.prix_unitaire',
+            'stock' => 'p.stock',
+        ];
+        $orderCol = $allowedSort[$sort] ?? 'p.id';
+        $orderDir = strtoupper($dir) === 'ASC' ? 'ASC' : 'DESC';
+
+        $sql = "
+            SELECT
+                p.id,
+                p.reference,
+                p.libelle,
+                p.description,
+                p.prix_unitaire,
+                p.stock,
+                p.categorie_id,
+                c.libelle AS categorie_libelle
+            FROM Produit p
+            INNER JOIN CategorieProduit c ON c.id = p.categorie_id
+            {$whereSql}
+            ORDER BY {$orderCol} {$orderDir}
+            LIMIT :limit OFFSET :offset
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function findById(int $id): ?array
+    {
+        $sql = "
+            SELECT p.*, c.libelle AS categorie_libelle
+            FROM Produit p
+            INNER JOIN CategorieProduit c ON c.id = p.categorie_id
+            WHERE p.id = :id AND p.deleted_at IS NULL
+            LIMIT 1
+        ";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function getPriceHistory(int $produitId): array
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT ancien_prix, nouveau_prix, date_changement
+            FROM HistoriqueProduit
+            WHERE produit_id = :id
+            ORDER BY date_changement DESC, id DESC
+        ");
+        $stmt->execute([':id' => $produitId]);
+        return $stmt->fetchAll();
+    }
+
+    public function create(array $data): int
+    {
+        $stmt = $this->pdo->prepare("
+            INSERT INTO Produit (reference, libelle, description, prix_unitaire, stock, categorie_id)
+            VALUES (:reference, :libelle, :description, :prix_unitaire, :stock, :categorie_id)
+        ");
+        $stmt->execute([
+            ':reference' => $data['reference'],
+            ':libelle' => $data['libelle'],
+            ':description' => $data['description'] !== '' ? $data['description'] : null,
+            ':prix_unitaire' => (float)$data['prix_unitaire'],
+            ':stock' => (int)$data['stock'],
+            ':categorie_id' => (int)$data['categorie_id'],
+        ]);
+        return (int)$this->pdo->lastInsertId();
+    }
+
+    public function updateWithHistory(int $id, array $oldProduct, array $newData, ?int $userId = null): void
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare("
+                UPDATE Produit
+                SET reference = :reference,
+                    libelle = :libelle,
+                    description = :description,
+                    prix_unitaire = :prix_unitaire,
+                    stock = :stock,
+                    categorie_id = :categorie_id,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND deleted_at IS NULL
+            ");
+            $stmt->execute([
+                ':id' => $id,
+                ':reference' => $newData['reference'],
+                ':libelle' => $newData['libelle'],
+                ':description' => $newData['description'] !== '' ? $newData['description'] : null,
+                ':prix_unitaire' => (float)$newData['prix_unitaire'],
+                ':stock' => (int)$newData['stock'],
+                ':categorie_id' => (int)$newData['categorie_id'],
+            ]);
+
+            if ((float)$oldProduct['prix_unitaire'] !== (float)$newData['prix_unitaire']) {
+                $hist = $this->pdo->prepare("
+                    INSERT INTO HistoriqueProduit (produit_id, ancien_prix, nouveau_prix, modifie_par_user_id)
+                    VALUES (:produit_id, :ancien_prix, :nouveau_prix, :user_id)
+                ");
+                $hist->execute([
+                    ':produit_id' => $id,
+                    ':ancien_prix' => (float)$oldProduct['prix_unitaire'],
+                    ':nouveau_prix' => (float)$newData['prix_unitaire'],
+                    ':user_id' => $userId,
+                ]);
+            }
+
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private function buildWhere(string $search, ?int $categorieId): array
+    {
+        $where = ["p.deleted_at IS NULL"];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = "(p.reference LIKE :q OR p.libelle LIKE :q OR p.description LIKE :q)";
+            $params[':q'] = '%' . $search . '%';
+        }
+        if ($categorieId !== null && $categorieId > 0) {
+            $where[] = "p.categorie_id = :cat_id";
+            $params[':cat_id'] = $categorieId;
+        }
+
+        return ['WHERE ' . implode(' AND ', $where), $params];
+    }
+}
+
+==================================================
 FICHIER : ./app/repositories/UserRepository.php
 ==================================================
 <?php
@@ -653,6 +1202,11 @@ require_once __DIR__ . '/services/ClientValidator.php';
 require_once __DIR__ . '/services/UserService.php';
 require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
+require_once __DIR__ . '/controllers/ProduitController.php';
+require_once __DIR__ . '/controllers/DashboardController.php';
+require_once __DIR__ . '/repositories/ProduitRepository.php';
+require_once __DIR__ . '/controllers/CommandeController.php';
+require_once __DIR__ . '/repositories/CommandeRepository.php';
 
 // Authentification
 Flight::route('GET /login', ['AuthController', 'showLogin']);
@@ -707,6 +1261,30 @@ Flight::route('POST /clients/@id/delete', function ($id) {
 Flight::map('notFound', function () {
     http_response_code(404);
     Flight::render('errors/404');
+});
+Flight::route('GET /dashboard', function () {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    DashboardController::index();
+});
+
+Flight::route('GET /produits', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    ProduitController::index();
+});
+
+Flight::route('GET /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::index();
+});
+
+Flight::route('GET /commandes/create', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::createForm();
+});
+
+Flight::route('POST /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::store();
 });
 
 ==================================================
@@ -966,11 +1544,11 @@ FICHIER : ./app/views/auth/login.php
           <form method="post" action="/login" novalidate>
             <div class="mb-3">
               <label for="email" class="form-label">Adresse e-mail</label>
-              <input id="email" name="email" type="email" class="form-control" value="<?= e($email) ?>" required>
+              <input id="email" name="email" type="email" class="form-control" value="<?= e('admin@papeterie.mg') ?>" required>
             </div>
             <div class="mb-3">
               <label for="password" class="form-label">Mot de passe</label>
-              <input id="password" name="password" type="password" class="form-control" required>
+              <input id="password" name="password" type="password" class="form-control"  value="password"required>
             </div>
             <button type="submit" class="btn btn-primary w-100">Se connecter</button>
           </form>
@@ -1337,6 +1915,260 @@ FICHIER : ./app/views/clients/show.php
 </html>
 
 ==================================================
+FICHIER : ./app/views/commandes/create.php
+==================================================
+<?php function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); } ?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Nouvelle commande — Papeterie</title>
+  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <div class="row justify-content-center">
+    <div class="col-md-8">
+      <div class="card shadow-sm">
+        <div class="card-header"><h1 class="h4 mb-0">Saisir une commande</h1></div>
+        <div class="card-body">
+          <?php if (!empty($error)): ?>
+            <div class="alert alert-danger"><?= e($error) ?></div>
+          <?php endif; ?>
+
+          <form method="post" action="/commandes">
+            <div class="mb-3">
+              <label for="client_id" class="form-label">Client *</label>
+              <select id="client_id" name="client_id" class="form-select" required>
+                <option value="">-- Choisir un client --</option>
+                <?php foreach ($clients as $c): ?>
+                  <option value="<?= (int)$c['id'] ?>">
+                    <?= e($c['nom']) ?> <?= e($c['prenom']) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+
+            <h2 class="h6 mt-4">Lignes de commande</h2>
+            <?php for ($i = 0; $i < 3; $i++): ?>
+              <div class="row g-2 mb-2">
+                <div class="col-md-8">
+                  <select name="produit_id[]" class="form-select">
+                    <option value="">-- Produit (ligne <?= $i + 1 ?>) --</option>
+                    <?php foreach ($produits as $p): ?>
+                      <option value="<?= (int)$p['id'] ?>">
+                        [<?= e($p['reference']) ?>] <?= e($p['libelle']) ?> — <?= e(number_format((float)$p['prix_unitaire'], 0, ',', ' ')) ?> Ar (stock: <?= (int)$p['stock'] ?>)
+                      </option>
+                    <?php endforeach; ?>
+                  </select>
+                </div>
+                <div class="col-md-4">
+                  <input type="number" name="quantite[]" class="form-control" min="1" placeholder="Quantité">
+                </div>
+              </div>
+            <?php endfor; ?>
+
+            <div class="d-flex justify-content-between mt-4">
+              <a href="/commandes" class="btn btn-secondary">Annuler</a>
+              <button type="submit" class="btn btn-success">Valider la commande</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app/views/commandes/index.php
+==================================================
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+function cmdPageUrl(int $p, string $search, string $statut): string {
+    $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'statut' => $statut], fn($v) => $v !== ''));
+    return '/commandes' . ($qs ? '?' . $qs : '');
+}
+?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Commandes — Papeterie</title>
+  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Commandes (<?= (int)$total ?>)</h1>
+    <div class="d-flex gap-2">
+      <a href="/clients" class="btn btn-outline-primary">Clients</a>
+      <a href="/produits" class="btn btn-outline-secondary">Produits</a>
+      <?php if (in_array(($role ?? ''), ['Gestionnaire', 'Administrateur'], true)): ?>
+        <a href="/dashboard" class="btn btn-outline-dark">Tableau de bord</a>
+      <?php endif; ?>
+      <a href="/commandes/create" class="btn btn-success">+ Nouvelle commande</a>
+    </div>
+  </div>
+
+  <?php if (!empty($flash)): ?>
+    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
+  <?php endif; ?>
+
+  <form method="get" action="/commandes" class="row g-2 mb-4">
+    <div class="col-md-6">
+      <input type="text" name="q" class="form-control" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
+    </div>
+    <div class="col-md-4">
+      <select name="statut" class="form-select">
+        <option value="">Tous les statuts</option>
+        <?php foreach (['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'] as $st): ?>
+          <option value="<?= $st ?>" <?= $statut === $st ? 'selected' : '' ?>><?= $st ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="col-md-2 d-grid">
+      <button type="submit" class="btn btn-primary">Filtrer</button>
+    </div>
+  </form>
+
+  <?php if (empty($commandes)): ?>
+    <div class="alert alert-info text-center">
+      Aucune commande enregistrée. <a href="/commandes/create" class="alert-link">Créer une commande</a>.
+    </div>
+  <?php else: ?>
+    <div class="table-responsive bg-white shadow-sm rounded">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Numéro</th>
+            <th>Client</th>
+            <th>Date</th>
+            <th>Statut</th>
+            <th class="text-center">Articles</th>
+            <th class="text-end">Total TTC</th>
+          </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($commandes as $cmd): ?>
+          <tr>
+            <td><strong><?= e($cmd['numero_commande']) ?></strong></td>
+            <td><?= e($cmd['client_nom']) ?> <?= e($cmd['client_prenom']) ?></td>
+            <td><?= e($cmd['date_commande']) ?></td>
+            <td><span class="badge bg-info text-dark"><?= e($cmd['statut']) ?></span></td>
+            <td class="text-center"><?= (int)$cmd['nb_lignes'] ?></td>
+            <td class="text-end"><strong><?= e(number_format((float)$cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+
+    <?php if ($totalPages > 1): ?>
+      <nav class="mt-3">
+        <ul class="pagination justify-content-center">
+          <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e(cmdPageUrl(max(1, $page - 1), $search, $statut)) ?>">Précédent</a>
+          </li>
+          <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+            <li class="page-item <?= $p === $page ? 'active' : '' ?>">
+              <a class="page-link" href="<?= e(cmdPageUrl($p, $search, $statut)) ?>"><?= $p ?></a>
+            </li>
+          <?php endfor; ?>
+          <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e(cmdPageUrl(min($totalPages, $page + 1), $search, $statut)) ?>">Suivant</a>
+          </li>
+        </ul>
+      </nav>
+    <?php endif; ?>
+  <?php endif; ?>
+</div>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app/views/dashboard/index.php
+==================================================
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+$maxMontant = 1;
+foreach ($parTypeClient as $row) {
+    if ((float)$row['montant'] > $maxMontant) {
+        $maxMontant = (float)$row['montant'];
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Tableau de bord — Papeterie</title>
+  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h1 class="h3 mb-0">Tableau de bord — Papeterie</h1>
+      <small class="text-muted">Connecté : <?= e(($user['prenom'] ?? '') . ' ' . ($user['nom'] ?? '')) ?> (<?= e($user['role_libelle'] ?? '') ?>)</small>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="/clients" class="btn btn-outline-primary">Clients</a>
+      <a href="/produits" class="btn btn-outline-secondary">Produits</a>
+      <a href="/logout" class="btn btn-outline-danger">Déconnexion</a>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <div class="col-md-3">
+      <div class="card shadow-sm"><div class="card-body">
+        <div class="text-muted small">Clients actifs</div>
+        <div class="h3 mb-0"><?= $nbClients ?></div>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-sm"><div class="card-body">
+        <div class="text-muted small">Articles en catalogue</div>
+        <div class="h3 mb-0"><?= $nbProduits ?></div>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-sm"><div class="card-body">
+        <div class="text-muted small">Commandes valides</div>
+        <div class="h3 mb-0"><?= $nbCommandes ?></div>
+      </div></div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-sm"><div class="card-body">
+        <div class="text-muted small">Chiffre d'affaires</div>
+        <div class="h3 mb-0"><?= e(number_format($caTotal, 0, ',', ' ')) ?> Ar</div>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="card-header">Montant des commandes par type de client</div>
+    <div class="card-body">
+      <?php foreach ($parTypeClient as $item): ?>
+        <?php $pct = round(((float)$item['montant'] / $maxMontant) * 100); ?>
+        <div class="mb-3">
+          <div class="d-flex justify-content-between small mb-1">
+            <strong><?= e($item['libelle']) ?></strong>
+            <span><?= e(number_format((float)$item['montant'], 0, ',', ' ')) ?> Ar</span>
+          </div>
+          <div class="progress" style="height: 20px;">
+            <div class="progress-bar bg-primary" style="width: <?= $pct ?>%;"><?= $pct ?>%</div>
+          </div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  </div>
+</div>
+</body>
+</html>
+
+==================================================
 FICHIER : ./app/views/errors/403.php
 ==================================================
 <!DOCTYPE html>
@@ -1371,6 +2203,143 @@ FICHIER : ./app/views/errors/404.php
   <h1 class="display-4">404</h1>
   <p class="lead">La ressource demandée n'existe pas ou a été supprimée.</p>
   <a href="/clients" class="btn btn-primary">Retour aux clients</a>
+</div>
+</body>
+</html>
+
+==================================================
+FICHIER : ./app/views/produits/index.php
+==================================================
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+
+function buildProdUrl(array $overrides, string $search, ?int $catId, string $sort, string $dir, int $page): string {
+    $params = array_merge([
+        'q' => $search,
+        'categorie_id' => $catId,
+        'sort' => $sort,
+        'dir' => $dir,
+        'page' => $page,
+    ], $overrides);
+
+    $cleaned = array_filter($params, fn($v) => $v !== null && $v !== '');
+    $qs = http_build_query($cleaned);
+    return '/produits' . ($qs ? '?' . $qs : '');
+}
+
+function sortLink(string $col, string $label, string $currentSort, string $currentDir, string $search, ?int $catId, int $page): string {
+    $nextDir = ($currentSort === $col && strtoupper($currentDir) === 'ASC') ? 'DESC' : 'ASC';
+    $arrow = ($currentSort === $col) ? (strtoupper($currentDir) === 'ASC' ? ' ▲' : ' ▼') : '';
+    $url = buildProdUrl(['sort' => $col, 'dir' => $nextDir, 'page' => 1], $search, $catId, $currentSort, $currentDir, $page);
+    return '<a href="' . e($url) . '" class="text-decoration-none text-dark">' . e($label) . $arrow . '</a>';
+}
+?>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Produits — Papeterie</title>
+  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h1 class="h3 mb-0">Catalogue papeterie (<?= (int)$total ?>)</h1>
+      <small class="text-muted">Rôle : <?= e($role ?? 'Utilisateur') ?></small>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="/clients" class="btn btn-outline-primary">Clients</a>
+      <a href="/commandes" class="btn btn-outline-success">Commandes</a>
+      <?php if (in_array(($role ?? ''), ['Gestionnaire', 'Administrateur'], true)): ?>
+        <a href="/dashboard" class="btn btn-outline-secondary">Tableau de bord</a>
+      <?php endif; ?>
+      <a href="/logout" class="btn btn-outline-danger">Déconnexion</a>
+    </div>
+  </div>
+
+  <?php if (!empty($flash)): ?>
+    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
+  <?php endif; ?>
+
+  <form method="get" action="/produits" class="row g-2 mb-4">
+    <input type="hidden" name="sort" value="<?= e($sort) ?>">
+    <input type="hidden" name="dir" value="<?= e($dir) ?>">
+    <div class="col-md-6">
+      <input type="text" name="q" class="form-control" placeholder="Rechercher par référence, libellé ou description..." value="<?= e($search) ?>">
+    </div>
+    <div class="col-md-4">
+      <select name="categorie_id" class="form-select">
+        <option value="">Toutes les catégories</option>
+        <?php foreach ($categories as $cat): ?>
+          <option value="<?= (int)$cat['id'] ?>" <?= ((int)$categorieId === (int)$cat['id']) ? 'selected' : '' ?>>
+            <?= e($cat['libelle']) ?>
+          </option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="col-md-2 d-grid">
+      <button type="submit" class="btn btn-primary">Filtrer</button>
+    </div>
+  </form>
+
+  <?php if (empty($produits)): ?>
+    <div class="alert alert-info text-center">
+      Aucun produit ne correspond à votre recherche.
+      <a href="/produits" class="alert-link">Réinitialiser</a>
+    </div>
+  <?php else: ?>
+    <div class="table-responsive bg-white shadow-sm rounded">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Réf.</th>
+            <th><?= sortLink('libelle', 'Article', $sort, $dir, $search, $categorieId, $page) ?></th>
+            <th>Catégorie</th>
+            <th class="text-end"><?= sortLink('prix_unitaire', 'Prix unitaire', $sort, $dir, $search, $categorieId, $page) ?></th>
+            <th class="text-end"><?= sortLink('stock', 'Stock', $sort, $dir, $search, $categorieId, $page) ?></th>
+          </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($produits as $p): ?>
+          <tr>
+            <td><code><?= e($p['reference']) ?></code></td>
+            <td>
+              <strong><?= e($p['libelle']) ?></strong>
+              <?php if (!empty($p['description'])): ?>
+                <div class="small text-muted"><?= e($p['description']) ?></div>
+              <?php endif; ?>
+            </td>
+            <td><span class="badge bg-secondary"><?= e($p['categorie_libelle']) ?></span></td>
+            <td class="text-end"><?= e(number_format((float)$p['prix_unitaire'], 0, ',', ' ')) ?> Ar</td>
+            <td class="text-end">
+              <?php $stock = (int)$p['stock']; ?>
+              <span class="badge <?= $stock <= 10 ? 'bg-danger' : 'bg-success' ?>"><?= $stock ?></span>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+
+    <?php if ($totalPages > 1): ?>
+      <nav class="mt-3">
+        <ul class="pagination justify-content-center">
+          <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e(buildProdUrl(['page' => max(1, $page - 1)], $search, $categorieId, $sort, $dir, $page)) ?>">Précédent</a>
+          </li>
+          <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+            <li class="page-item <?= $p === $page ? 'active' : '' ?>">
+              <a class="page-link" href="<?= e(buildProdUrl(['page' => $p], $search, $categorieId, $sort, $dir, $page)) ?>"><?= $p ?></a>
+            </li>
+          <?php endfor; ?>
+          <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+            <a class="page-link" href="<?= e(buildProdUrl(['page' => min($totalPages, $page + 1)], $search, $categorieId, $sort, $dir, $page)) ?>">Suivant</a>
+          </li>
+        </ul>
+      </nav>
+    <?php endif; ?>
+  <?php endif; ?>
 </div>
 </body>
 </html>
@@ -1561,15 +2530,15 @@ FICHIER : ./documentation/Flightphp-Avancement-20260712.md
 
 ## Identité du binôme
 
-| Champ                                       | Valeur                                                                                                                                   |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                   |
-| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                                |
-| Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                                |
-| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                                                                                                |
-| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                                |
-| Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)                          |
-| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)  |
+| Champ                                       | Valeur                                                                                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                  |
+| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                               |
+| Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                               |
+| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                                                                                               |
+| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                               |
+| Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)                         |
+| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -1579,41 +2548,37 @@ FICHIER : ./documentation/Flightphp-Avancement-20260712.md
 
 | # | Étape                                                | Statut   | Date de fin |
 | - | ----------------------------------------------------- | -------- | ----------- |
-| 1 | Organisation du binôme                               | À faire | 14:30       |
-| 2 | Environnement installé                               | À faire | 14:59       |
-| 3 | Premier « Hello » avec Flight                       | À faire | 15:33       |
-| 4 | Cahier des charges lu et note de recherche commencée | À faire | 15:33       |
-| 5 | Modèle de données et base SQLite                    | À faire | 16:19       |
-| 6 | Première entité de bout en bout (clients)           | À faire | …          |
-| 7 | Authentification et rôles                            | À faire | …          |
-| 8 | Maquettes et retours visuels                          | À faire | …          |
-| 9 | Jalon de fin de séance                               | À faire | …          |
+| 1 | Organisation du binôme                               | Terminé | 14:30       |
+| 2 | Environnement installé                               | Terminé | 14:59       |
+| 3 | Premier « Hello » avec Flight                       | Terminé | 15:33       |
+| 4 | Cahier des charges lu et note de recherche commencée | Terminé | 15:33       |
+| 5 | Modèle de données et base SQLite                    | Terminé | 16:19       |
+| 6 | Première entité de bout en bout (clients)           | Terminé | 07/12/2026  |
+| 7 | Authentification et rôles                            | Terminé | 07/12/2026  |
+| 8 | Maquettes et retours visuels                          | Terminé | 07/12/2026  |
+| 9 | Jalon de fin de séance                               | Terminé | 07/12/2026  |
 
 ---
 
 ## Étape 1 : Organisation du binôme
 
-- [ ] Contexte et nom du projet choisis
-- [ ] Dépôt Git partagé créé, les deux membres y ont accès
-- [ ] `.gitignore` en place (au minimum `vendor/`)
-- [ ] Règles de travail écrites (branches, messages de commit)
+- [x] Contexte et nom du projet choisis
+- [x] Dépôt Git partagé créé, les deux membres y ont accès
+- [x] `.gitignore` en place (au minimum `vendor/`)
+- [x] Règles de travail écrites (branches, messages de commit)
 
 **Répartition du travail pour cette étape :** …
 
-solp
-
 **Difficultés rencontrées :** …
-
-absence du binome
 
 ---
 
 ## Étape 2 : Environnement
 
-- [ ] PHP installé (version : …)
-- [ ] Composer installé (version : …)
-- [ ] Extension `pdo_sqlite` présente (vérifiée avec `php -m`)
-- [ ] Environnement identique ou comparable chez les deux membres
+- [x] PHP installé (version : PHP 8.3.)
+- [x] Composer installé (version : 2.7.1)
+- [x] Extension `pdo_sqlite` présente (vérifiée avec `php -m`)
+- [x] Environnement identique ou comparable chez les deux membres
 
 **Difficultés rencontrées et solutions trouvées :** …
 
@@ -1621,45 +2586,58 @@ absence du binome
 
 ## Étape 3 : Premier « Hello » avec Flight
 
-- [ ] FlightPHP installé
-- [ ] Une première route répond dans le navigateur
-- [ ] Choix de départ : minimal / squelette (barrer la mention inutile)
-- [ ] Le rôle de chaque dossier ou fichier principal est compris
+- [x] FlightPHP installé
+- [x] Une première route répond dans le navigateur
+- [x] Choix de départ : minimal / squelette (barrer la mention inutile)
+- [x] Le rôle de chaque dossier ou fichier principal est compris
 
 **Explication, en 3 lignes, du chemin parcouru par une requête (navigateur, route, réponse) :**
 
-…
+- lien (par la methode post ou get) via le client -> public/.htaccess -> public/index.php
+- index.php (Charge le autoloader Composer) -> app/bootstrap.php (Connexion PDO SQLITE + Chemin des vues) -> app/route.php
+- Route (Verification les droits : AutService) -> execute Controller -> Renvoie la vue (Page) et la redirection vers cette page
 
 ---
 
 ## Étape 4 : Cahier des charges et note de recherche
 
-- [ ] Cahier des charges lu par les deux membres
-- [ ] Rôles et droits de chaque rôle définis (tableau ci-dessous)
-- [ ] Réponses aux pistes de recherche commencées
+- [x] Cahier des charges lu par les deux membres
+- [x] Rôles et droits de chaque rôle définis (tableau ci-dessous)
+- [x] Réponses aux pistes de recherche commencées
 
 **Droits par rôle :**
 
-| Action | Visiteur | Utilisateur | Gestionnaire | Administrateur |
-| ------ | -------- | ----------- | ------------ | -------------- |
-| …     | …       | …          | …           | …             |
+| Action                                                | Visiteur | Utilisateur         | Gestionnaire        | Administrateur      |
+| ----------------------------------------------------- | -------- | ------------------- | ------------------- | ------------------- |
+| S'inscrire                                            | Oui      | Non (déjà connecté) | Non (déjà connecté) | Non (déjà connecté) |
+| Se connecter                                          | Oui      | Oui                 | Oui                 | Oui                 |
+| Consulter / créer / modifier les clients              | Non      | Oui                 | Oui                 | Oui                 |
+| Supprimer un client                                   | Non      | Non                 | Oui                 | Oui                 |
+| Consulter / filtrer / trier le catalogue produits     | Non      | Oui                 | Oui                 | Oui                 |
+| Saisir et consulter les commandes                     | Non      | Oui                 | Oui                 | Oui                 |
+| Consulter le tableau de bord (indicateurs papeterie)  | Non      | Non                 | Oui                 | Oui                 |
+| Gérer les comptes utilisateurs et attribuer les rôles | Non      | Non                 | Non                 | Oui                 |
 
 **Pistes de recherche traitées :**
 
-| Piste | Réponse en 3 à 5 lignes | Source consultée |
-| ----- | ------------------------- | ----------------- |
-| …    | …                        | …                |
+**Pistes de recherche traitées :**
+
+| Piste                                                                                 | Réponse en 3 à 5 lignes                                                                                                                                                                                                                                                                                                                                | Source consultée                                                                                                   |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Comment stocker un mot de passe en sécurité ?                                         | Un mot de passe ne doit jamais être stocké en clair ni haché avec MD5/SHA-1. On utilise un algorithme lent avec sel aléatoire intégré via `password_hash($pwd, PASSWORD_DEFAULT)` (Bcrypt/Argon2id) et on vérifie à la connexion avec `password_verify()`. Cela protège contre les attaques par force brute et tables arc-en-ciel.                     | Documentation officielle PHP (`php.net/manual/fr/function.password-hash.php`) & OWASP Password Storage Cheat Sheet |
+| Session ou jeton : quelle différence ?                                                | Une session est *stateful* : le serveur conserve l'identité en mémoire/base et ne transmet qu'un identifiant (`session_id`) via cookie. Un jeton (ex. JWT) est *stateless* : les revendications d'identité et de rôle sont signées dans le jeton côté client. Nous avons retenu les sessions PHP natives adaptées à une application web MVC classique. | MDN Web Docs — HTTP cookies & RFC 7519                                                                             |
+| Authentification et autorisation : quelle différence ? Où vérifier les droits ?       | L'authentification vérifie l'identité (« qui êtes-vous ? ») tandis que l'autorisation vérifie les permissions (« avez-vous le droit d'agir ? »). Les autorisations doivent être vérifiées côté serveur avant chaque route sensible (`AuthService::requireRoles`) et non uniquement en masquant des boutons dans l'interface.                           | OWASP Top 10 (A01:2021 – Broken Access Control)                                                                    |
+| Pagination côté client ou côté serveur ? Comment trier et filtrer sans tout charger ? | Pour éviter de saturer la mémoire et le réseau lorsque le volume de clients ou produits augmente, la pagination, le tri et les filtres doivent être exécutés côté serveur directement en SQL (`WHERE`, `ORDER BY`, `LIMIT`, `OFFSET`).                                                                                                                 | Documentation SQLite (`SELECT` / `LIMIT` & `OFFSET`)                                                               |
+| Suppression logique ou définitive ? Que devient une donnée liée ?                     | La suppression logique (`deleted_at = CURRENT_TIMESTAMP`) masque l'enregistrement dans l'application tout en conservant l'intégrité référentielle et l'historique des commandes passées, contrairement à une suppression physique bloquée par `ON DELETE RESTRICT` ou destructrice.                                                                    | Documentation SQLite (`FOREIGN KEY` & contraintes d'intégrité)                                                     |
 
 ---
 
-## Étape 5 : Modèle de données et base SQLite
-
-- [ ] Attributs, types, clés et contraintes définis pour chaque entité
-- [ ] Schéma du modèle dessiné (image ou fichier ajouté au dépôt)
-- [ ] Fichier `schema.sql` écrit
-- [ ] Fichier `seed.sql` avec des données de démonstration
-- [ ] Base SQLite créée à partir des scripts
-- [ ] Connexion PDO fonctionnelle
+- [X] Attributs, types, clés et contraintes définis pour chaque entité
+- [X] Schéma du modèle dessiné (image ou fichier ajouté au dépôt)
+- [X] Fichier `schema.sql` écrit
+- [X] Fichier `seed.sql` avec des données de démonstration
+- [X] Base SQLite créée à partir des scripts
+- [X] Connexion PDO fonctionnelle
 
 **Entités retenues et choix importants (clés, contraintes, suppression logique ou non) :**
 
@@ -1671,44 +2649,49 @@ absence du binome
 
 ## Étape 6 : Première entité de bout en bout (clients)
 
-| Fonction                                               | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| ------------------------------------------------------ | ---- | ---- | ---------------------------------------- |
-| Liste                                                  | [ ]  | …   | …                                       |
-| Pagination                                             | [ ]  | …   | …                                       |
-| Détail                                                | [ ]  | …   | …                                       |
-| Page 404 pour un identifiant inexistant                | [ ]  | …   | …                                       |
-| Formulaire de création avec validation côté serveur | [ ]  | …   | …                                       |
-| Modification                                           | [ ]  | …   | …                                       |
-| Suppression avec confirmation                          | [ ]  | …   | …                                       |
+| Fonction                                               | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------------------------ | ---- | ---------- | ---------------------------------------- |
+| Liste                                                  | [x]  | 07/12/2026 | ETU 1                                    |
+| Pagination                                             | [x]  | 07/12/2026 | ETU 1                                    |
+| Détail                                                | [x]  | 07/12/2026 | ETU 1                                    |
+| Page 404 pour un identifiant inexistant                | [x]  | 07/12/2026 | ETU 1                                    |
+| Formulaire de création avec validation côté serveur | [x]  | 07/12/2026 | ETU 1                                    |
+| Modification                                           | [x]  | 07/12/2026 | ETU 1                                    |
+| Suppression avec confirmation                          | [x]  | 07/12/2026 | ETU 1                                    |
 
 **Choix techniques justifiés (organisation du code, gestion des erreurs, validation) :**
 
+Séparation stricte en couches : `ClientController` (orchestration HTTP et redirection PRG), `ClientRepository` (requêtes préparées PDO, filtrage multi-critères, `LIMIT`/`OFFSET`), `ClientValidator` (validation serveur centralisée) et vues dédiées (`clients/index`, `show`, `form`, `delete`, `errors/404`).
+
 …
+
+---
 
 ---
 
 ## Étape 7 : Authentification et rôles
 
-| Fonction                              | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| ------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Inscription                           | [ ]  | …   | …                                       |
-| Connexion avec mot de passe haché    | [ ]  | …   | …                                       |
-| Déconnexion                          | [ ]  | …   | …                                       |
-| Protection des pages selon le rôle   | [ ]  | …   | …                                       |
-| Contrôle des droits sur chaque route | [ ]  | …   | …                                       |
+| Fonction                              | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------- | ---- | ---------- | ---------------------------------------- |
+| Inscription                           | [x]  | 07/12/2026 | ETU 1                                    |
+| Connexion avec mot de passe haché    | [x]  | 07/12/2026 | ETU 1                                    |
+| Déconnexion                          | [x]  | 07/12/2026 | ETU 1                                    |
+| Protection des pages selon le rôle   | [x]  | 07/12/2026 | ETU 1                                    |
+| Contrôle des droits sur chaque route | [x]  | 07/12/2026 | ETU 1                                    |
 
 **Test de sécurité réalisé (exemple : changer l'identifiant dans l'adresse) et résultat :**
 
-…
+1. Navigation vers `/clients/9999` (identifiant inexistant) : déclenche `Flight::notFound()` et renvoie un statut HTTP **404**.
+2. Accès direct à `/clients/1/delete` ou `/dashboard` en étant connecté avec le compte `employe@papeterie.mg` (rôle `Utilisateur`) : bloqué côté serveur par `AuthService::requireRoles` avec une réponse HTTP **403 (Accès refusé)**.
 
 ---
 
 ## Étape 8 : Maquettes et retours visuels
 
-- [ ] Croquis ou maquettes des écrans principaux ajoutés au dépôt
-- [ ] Messages de succès et d'erreur présents
-- [ ] État « liste vide » présent
-- [ ] Indicateur de chargement ou retour après une action
+- [X] Croquis ou maquettes des écrans principaux ajoutés au dépôt
+- [X] Messages de succès et d'erreur présents
+- [X] État « liste vide » présent
+- [X] Indicateur de chargement ou retour après une action
 
 **Décisions de design prises (couleurs, polices, composants) :** …
 
@@ -1729,30 +2712,31 @@ absence du binome
 
 Une ligne par séance de travail.
 
-| Date | Durée | Réalisé | Reste à faire | Blocages |
-| ---- | ------ | --------- | -------------- | -------- |
-| …   | …     | …        | …             | …       |
+| Date       | Durée | Réalisé                                                                                                                                                                                                                                                                                                                                                                    | Reste à faire                                                                                                                                                     | Blocages                                         |
+| ---------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| 07/12/2026 | 6h00   | Initialisation FlightPHP, conception SQLite (`schema.sql` + `seed.sql`), authentification complète (`register`, `login`, `logout`, rôles `403`), CRUD complet Clients (`404`, pagination, filtres), catalogue Produits (tri, filtres, pagination), saisie/liste des Commandes avec décrémentation transactionnelle du stock, et Tableau de bord papeterie. | Fonctionnalités avancées Niveau 3 (réinitialisation de mot de passe par e-mail, interface de consultation de `AuditLog` et restauration depuis la corbeille). | Absence du binôme (ETU 2) sur toute la séance. |
 
 ---
 
 ## Répartition globale du travail
 
-| Membre   | Principales contributions |
-| -------- | ------------------------- |
-| Membre 1 | …                        |
-| Membre 2 | …                        |
+| Membre               | Principales contributions                                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Membre 1 (ETU004367) | Conception de la base SQLite, architecture MVC FlightPHP, authentification et contrôle des rôles, modules Clients, Produits, Commandes et Tableau de bord, documentation et suivi. |
+| Membre 2 (ETU004085) | Absent lors de la séance (synchronisation prévue pour la présentation orale et les fonctionnalités avancées Niveau 3).                                                          |
 
 ---
 
+
 ## Bilan du binôme
 
-**Points réussis :** …
+**Points réussis :** Application fonctionnelle couvrant le socle Niveau 1 et les modules principaux du Niveau 2 (Clients, Produits, Commandes, Tableau de bord), base SQLite relationnelle avec contraintes actives, gestion propre des erreurs HTTP (403/404) et transactions SQL lors de la validation des commandes.
 
-**Difficultés principales du projet :** …
+**Difficultés principales du projet :** Réalisation de l'ensemble du développement en solo suite à l'absence du binôme, et adaptation initiale de la configuration MySQL vers SQLite.
 
-**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** …
+**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** Routage HTTP avec FlightPHP, pattern PRG (*Post/Redirect/Get*), requêtes préparées PDO et transactions SQLite, pagination/filtrage côté serveur, hachage sécurisé des mots de passe et séparation entre authentification et autorisation.
 
-**Points à reprendre avec l'enseignant :** …
+**Points à reprendre avec l'enseignant :** Validation des choix d'architecture pour la gestion transactionnelle des commandes/stocks et pistes d'évolution vers le Niveau 3 (journal d'audit `AuditLog` et corbeille).
 
 
 ==================================================
@@ -2196,6 +3180,45 @@ INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_uni
     (1, 3, 3, 1500, 4500),
     (2, 2, 5, 28000, 140000);
 ```
+
+
+
+
+
+
+-routes par defaut :"GET:/" en tant que visiteur
+visiteur :
+	-header :
+		-logo (Faculattif )
+		-barre recherche
+		-bouton vers login
+
+		-panier 0 par defaut visiteur
+
+		-identifiant utilisateur
+	body :
+		-filtre
+
+		-listes produits :
+			produit qunatite et bouton commander chacun
+	-
+
+login :
+	-tous les utilisateurs mais dans la base il y a deja
+	-utilisateur
+	administrateur
+inscription :
+	- visiteur seulement
+	-admin cree compte gestionnaire
+Gestionnaire :
+
+	-cree acticle modifier
+	-crud produit seulement gestionnaire
+
+	-
+administrateur ::
+	peut tout faire
+	** responsable de comptes et droits**
 
 
 ==================================================
