@@ -10,10 +10,10 @@
 | Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                  |
 | ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                               |
 | Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                               |
-| ETU 2 (numéro étudiant du membre 2)       | ETU004146                                                                                                                               |
+| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                                                                                               |
 | Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                               |
-| Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4146-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight)                         |
-| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4146-flight) |
+| Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)                         |
+| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -199,7 +199,7 @@ Une ligne par séance de travail.
 | Membre               | Principales contributions                                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Membre 1 (ETU004367) | Conception de la base SQLite, architecture MVC FlightPHP, authentification et contrôle des rôles, modules Clients, Produits, Commandes et Tableau de bord, documentation et suivi. |
-| Membre 2 (ETU004146) | Absent lors de la séance (synchronisation prévue pour la présentation orale et les fonctionnalités avancées Niveau 3).                                                          |
+| Membre 2 (ETU004085) | Absent lors de la séance (synchronisation prévue pour la présentation orale et les fonctionnalités avancées Niveau 3).                                                          |
 
 ---
 
