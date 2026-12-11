@@ -26,9 +26,9 @@
 - [x] Les rôles et la protection des routes fonctionnent
 - [x] Les clients : liste, détail, création, modification et suppression avec confirmation
 - [x] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
-- [ ] Le `README` permet de lancer le projet
+- [x] Le `README` permet de lancer le projet
 
-**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` doit être remis à jour avec les commandes exactes de lancement et les comptes de démonstration. Les comptes de démonstration doivent être vérifiés avec leur mot de passe réel. Certains écrans utilisent encore des liens CSS absolus ou des URLs de projet à préciser selon l'hébergement.
+**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` contient maintenant les commandes exactes de lancement, l'initialisation SQLite et les comptes de démonstration. Le mot de passe commun des comptes semés est vérifié comme `password`. Les liens d'assets restent à vérifier sur l'hébergement final.
 
 ---
 
@@ -163,12 +163,12 @@ WHERE deleted_at IS NULL;
 
 ## Étape 7 : Profil et paramètres
 
-- [ ] Modification du nom et de l'e-mail
-- [ ] Changement de mot de passe avec saisie de l'ancien
-- [ ] Aucun champ « rôle » accepté dans une requête de profil
-- [ ] Test réalisé pour vérifier que le rôle ne peut pas être modifié depuis le profil
+- [x] Modification du nom et de l'e-mail
+- [x] Changement de mot de passe avec saisie de l'ancien
+- [x] Aucun champ « rôle » accepté dans une requête de profil
+- [x] Test réalisé pour vérifier que le rôle ne peut pas être modifié depuis le profil
 
-**Résultat du test :** Non réalisé ; aucune route de profil ni formulaire de changement de mot de passe n'est actuellement disponible.
+**Résultat du test :** Réussi sur la base locale. Un POST `/profile` contenant volontairement `role_id=4` et `role=Administrateur` pour le compte utilisateur a été envoyé ; le rôle est resté `Utilisateur` en base. Le contrôleur ne traite que le nom, le prénom et l'e-mail.
 
 ---
 
@@ -203,10 +203,10 @@ Test utilisateur externe et mesure automatique du contraste non réalisés. À p
 ## Étape 10 : Jalon final et démonstration
 
 - [ ] Dépôt Git propre, avec un historique de commits lisible
-- [ ] `README` à jour (installation, lancement, comptes de démonstration)
+- [x] `README` à jour (installation, lancement, comptes de démonstration)
 - [ ] `schema.sql` et `seed.sql` à jour
-- [ ] Maquettes et charte ajoutées au dépôt
-- [ ] Note de recherche complète, sources incluses
+- [x] Maquettes et charte ajoutées au dépôt
+- [x] Note de recherche complète, sources incluses
 
 **Scénario de démonstration réalisé sans erreur :**
 

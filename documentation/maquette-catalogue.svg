@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760">
+  <rect width="1200" height="760" fill="#f4f6f9"/>
+  <rect x="0" y="0" width="1200" height="50" fill="#1d3557"/>
+  <text x="30" y="32" fill="#fff" font-family="Arial" font-size="20">KIBO PAPETERIE — Catalogue</text>
+  <rect x="0" y="50" width="1200" height="90" fill="#fff"/>
+  <rect x="350" y="78" width="500" height="36" rx="8" fill="#fff" stroke="#e63946" stroke-width="3"/>
+  <text x="370" y="102" fill="#6c757d" font-family="Arial" font-size="16">Rechercher un produit...</text>
+  <rect x="30" y="170" width="260" height="520" rx="12" fill="#fff" stroke="#e2e8f0"/>
+  <text x="55" y="210" fill="#1d3557" font-family="Arial" font-size="18" font-weight="bold">Filtres</text>
+  <text x="55" y="260" fill="#2b2d42" font-family="Arial" font-size="16">Toutes les catégories</text>
+  <text x="55" y="300" fill="#2b2d42" font-family="Arial" font-size="16">Scolaires</text>
+  <text x="55" y="340" fill="#2b2d42" font-family="Arial" font-size="16">Papier & impression</text>
+  <text x="55" y="380" fill="#2b2d42" font-family="Arial" font-size="16">Dessin & beaux-arts</text>
+  <rect x="320" y="170" width="850" height="520" rx="12" fill="#fff" stroke="#e2e8f0"/>
+  <g fill="#fff" stroke="#e2e8f0">
+    <rect x="350" y="210" width="240" height="190" rx="10"/>
+    <rect x="620" y="210" width="240" height="190" rx="10"/>
+    <rect x="890" y="210" width="240" height="190" rx="10"/>
+  </g>
+  <g fill="#e63946" rx="8">
+    <rect x="370" y="350" width="200" height="34" rx="8"/>
+    <rect x="640" y="350" width="200" height="34" rx="8"/>
+    <rect x="910" y="350" width="200" height="34" rx="8"/>
+  </g>
+  <g fill="#fff" font-family="Arial" font-size="14" text-anchor="middle">
+    <text x="470" y="372">Ajouter au panier</text>
+    <text x="740" y="372">Ajouter au panier</text>
+    <text x="1010" y="372">Ajouter au panier</text>
+  </g>
+</svg>

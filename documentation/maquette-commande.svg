@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760">
+  <rect width="1200" height="760" fill="#f4f6f9"/>
+  <rect x="0" y="0" width="1200" height="50" fill="#1d3557"/>
+  <text x="30" y="32" fill="#fff" font-family="Arial" font-size="20">KIBO PAPETERIE — Nouvelle commande</text>
+  <rect x="80" y="90" width="1040" height="560" rx="14" fill="#fff" stroke="#e2e8f0"/>
+  <text x="120" y="140" fill="#1d3557" font-family="Arial" font-size="24" font-weight="bold">Créer une commande</text>
+  <text x="120" y="190" fill="#2b2d42" font-family="Arial" font-size="16" font-weight="bold">Client destinataire</text>
+  <rect x="120" y="205" width="920" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+  <text x="140" y="233" fill="#6c757d" font-family="Arial" font-size="16">Sélectionner un client</text>
+  <text x="120" y="290" fill="#2b2d42" font-family="Arial" font-size="16" font-weight="bold">Lignes</text>
+  <rect x="120" y="305" width="920" height="210" rx="8" fill="#fff" stroke="#e2e8f0"/>
+  <text x="150" y="350" fill="#2b2d42" font-family="Arial" font-size="16">Produit</text>
+  <text x="520" y="350" fill="#2b2d42" font-family="Arial" font-size="16">Quantité</text>
+  <text x="680" y="350" fill="#2b2d42" font-family="Arial" font-size="16">Prix</text>
+  <text x="840" y="350" fill="#2b2d42" font-family="Arial" font-size="16">Sous-total</text>
+  <line x1="150" y1="375" x2="1010" y2="375" stroke="#e2e8f0"/>
+  <text x="150" y="420" fill="#2b2d42" font-family="Arial" font-size="16">Cahier 200 pages</text>
+  <text x="520" y="420" fill="#2b2d42" font-family="Arial" font-size="16">2</text>
+  <text x="680" y="420" fill="#2b2d42" font-family="Arial" font-size="16">4 500 Ar</text>
+  <text x="840" y="420" fill="#2b2d42" font-family="Arial" font-size="16">9 000 Ar</text>
+  <text x="760" y="590" fill="#1d3557" font-family="Arial" font-size="20" font-weight="bold">Total : 9 000 Ar</text>
+  <rect x="120" y="555" width="220" height="48" rx="8" fill="#2a9d8f"/>
+  <text x="150" y="586" fill="#fff" font-family="Arial" font-size="17" font-weight="bold">Valider la commande</text>
+</svg>

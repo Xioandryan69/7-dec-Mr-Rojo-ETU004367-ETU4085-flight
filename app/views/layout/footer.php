@@ -66,7 +66,7 @@
     </div>
     <div>
       <h4 style="color:#fff; margin-bottom:0.5rem;">Projet FlightPHP</h4>
-      <p style="font-size:0.85rem;">ETU004367 & ETU004146 — Architecture MVC & SQLite Offline-First.</p>
+      <p style="font-size:0.85rem;">ETU004367 & ETU004085 — Architecture MVC & SQLite Offline-First.</p>
     </div>
   </div>
   <div class="footer-bottom">
