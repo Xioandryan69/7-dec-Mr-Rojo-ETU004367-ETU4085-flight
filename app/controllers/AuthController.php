@@ -77,7 +77,6 @@ class AuthController {
       'success' => false
     ]);
   }
-
   public static function showLogin(): void
   {
     AuthService::startSession();
@@ -90,7 +89,6 @@ class AuthController {
       'flash' => $flash,
     ]);
   }
-
   public static function postLogin(): void
   {
     AuthService::startSession();
@@ -133,9 +131,28 @@ class AuthController {
       'type' => 'success',
       'message' => 'Connexion réussie. Bienvenue ' . $user['prenom'] . ' (' . $user['role_libelle'] . ').'
     ];
-    Flight::redirect('/clients');
-  }
 
+    // Rediriger vers son page de son role
+
+    if ($user ['role_libelle'] === 'Administrateur') {
+
+      Flight::redirect('/dashboard');
+      
+    }else if ($user ['role_libelle'] === 'Gestionnaire'){
+
+      Flight::redirect('/clients');
+
+    }else if ($user ['role_libelle'] === 'Utilisateur') {
+
+      Flight::redirect('/');
+    }else{
+      Flight::render('auth/login', [
+        'error' => 'Vous n avez pas de profil',
+        'flash' => null,
+      ]);
+      return;
+    }
+  }
   public static function logout(): void
   {
     AuthService::logout();
