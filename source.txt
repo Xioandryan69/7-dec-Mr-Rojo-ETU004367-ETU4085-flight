@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 11:53:23 EAT
+Date : ven. 11 déc. 2026 12:08:47 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -3639,88 +3639,96 @@ require __DIR__ . '/../layout/header.php';
     <small style="color:var(--kibo-muted);">Recherchez, filtrez et gérez vos fiches clients.</small>
   </div>
 
-  <?php if (!empty($flash)): ?>
-    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-  <?php endif; ?>
-
-  <form method="get" action="/clients" class="row g-2 mb-4" data-debounced-search>
-    <div class="col-md-6">
-      <input type="text" name="q" class="form-control" placeholder="Rechercher par nom, prénom, email ou téléphone..." value="<?= e($search) ?>">
-    </div>
-    <div class="col-md-4">
-      <select name="type_id" class="form-select">
-        <option value="">Tous les types de clients</option>
-        <?php foreach ($types as $t): ?>
-          <option value="<?= (int)$t['id'] ?>" <?= ((int)$typeId === (int)$t['id']) ? 'selected' : '' ?>>
-            <?= e($t['libelle']) ?>
-          </option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <div class="col-md-2 d-grid">
-      <button type="submit" class="btn btn-outline-secondary">Filtrer</button>
-    </div>
-  </form>
-
-  <?php if (empty($clients)): ?>
-    <div class="alert alert-info text-center">
-      Aucun client trouvé. <a href="/clients" class="alert-link">Réinitialiser les filtres</a> ou <a href="/clients/create" class="alert-link">ajouter un client</a>.
-    </div>
-  <?php else: ?>
-    <div class="table-responsive bg-white shadow-sm rounded">
-      <table class="table table-hover align-middle mb-0">
-        <thead class="table-light">
-          <tr>
-            <th>#</th>
-            <th>Nom / Prénom</th>
-            <th>Type</th>
-            <th>Téléphone</th>
-            <th>Email</th>
-            <th class="text-end">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-        <?php foreach ($clients as $c): ?>
-          <tr>
-            <td><?= (int)$c['id'] ?></td>
-            <td><strong><?= e($c['nom']) ?></strong> <?= e($c['prenom']) ?></td>
-            <td><span class="badge bg-secondary"><?= e($c['type_libelle']) ?></span></td>
-            <td><?= e($c['telephone'] ?: '—') ?></td>
-            <td><?= e($c['email'] ?: '—') ?></td>
-            <td class="text-end">
-              <a href="/clients/<?= (int)$c['id'] ?>" class="btn btn-sm btn-outline-primary">Détail</a>
-              <a href="/clients/<?= (int)$c['id'] ?>/edit" class="btn btn-sm btn-outline-warning">Modifier</a>
-              <a href="/clients/<?= (int)$c['id'] ?>/delete" class="btn btn-sm btn-outline-danger">Supprimer</a>
-            </td>
-          </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-    </div>
-
-    <?php if ($totalPages > 1): ?>
-      <nav class="mt-3">
-        <ul class="pagination justify-content-center">
-          <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
-            <a class="page-link" href="<?= e(pageUrl(max(1, $page - 1), $search, $typeId)) ?>">Précédent</a>
-          </li>
-          <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-            <li class="page-item <?= $p === $page ? 'active' : '' ?>">
-              <a class="page-link" href="<?= e(pageUrl($p, $search, $typeId)) ?>"><?= $p ?></a>
-            </li>
-          <?php endfor; ?>
-          <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
-            <a class="page-link" href="<?= e(pageUrl(min($totalPages, $page + 1), $search, $typeId)) ?>">Suivant</a>
-          </li>
-        </ul>
-      </nav>
-    <?php endif; ?>
-  <?php endif; ?>
+  <div>
+    <a href="/clients/create" class="btn-kibo btn-kibo-primary">+ Nouveau client</a>
+  </div>
 </div>
-<script src="/js/debounced-search.js" defer></script>
-</body>
-</html>
 
+<?php if (!empty($flash)): ?>
+  <?php $type = $flash['type'] ?? ''; ?>
+  <div class="kibo-alert <?= $type === 'success' ? 'kibo-alert-success' : ($type === 'danger' ? 'kibo-alert-danger' : '') ?>">
+    <?= e($flash['message'] ?? '') ?>
+  </div>
+<?php endif; ?>
+
+<form method="get" action="/clients" class="clients-filter-form">
+  <input
+    type="text"
+    name="q"
+    class="form-control-kibo"
+    placeholder="Rechercher par nom, prénom, email ou téléphone..."
+    value="<?= e($search) ?>"
+  >
+
+  <select name="type_id" class="form-control-kibo">
+    <option value="">Tous les types de clients</option>
+    <?php foreach ($types as $t): ?>
+      <option value="<?= (int)$t['id'] ?>" <?= ((int)$typeId === (int)$t['id']) ? 'selected' : '' ?>>
+        <?= e($t['libelle']) ?>
+      </option>
+    <?php endforeach; ?>
+  </select>
+
+  <button type="submit" class="btn-kibo">Filtrer</button>
+</form>
+
+<?php if (empty($clients)): ?>
+  <div class="kibo-card" style="text-align:center; padding:2.5rem;">
+    <p style="font-size:1.05rem; margin-bottom:1rem; color:var(--kibo-dark);">Aucun client trouvé.</p>
+    <a href="/clients" class="btn-kibo">Réinitialiser les filtres</a>
+    <a href="/clients/create" class="btn-kibo btn-kibo-primary">+ Ajouter un client</a>
+  </div>
+<?php else: ?>
+  <div class="kibo-card clients-table-wrap" style="padding:0;">
+    <table class="clients-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Nom / Prénom</th>
+          <th>Type</th>
+          <th>Téléphone</th>
+          <th>Email</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php foreach ($clients as $c): ?>
+        <tr>
+          <td><?= (int)$c['id'] ?></td>
+          <td><strong><?= e($c['nom']) ?></strong> <?= e($c['prenom']) ?></td>
+          <td><span class="client-badge"><?= e($c['type_libelle']) ?></span></td>
+          <td><?= e($c['telephone'] ?: '—') ?></td>
+          <td><?= e($c['email'] ?: '—') ?></td>
+          <td>
+            <div class="client-actions">
+              <a href="/clients/<?= (int)$c['id'] ?>" class="btn-kibo btn-kibo-sm">Détail</a>
+              <a href="/clients/<?= (int)$c['id'] ?>/edit" class="btn-kibo btn-kibo-sm">Modifier</a>
+              <a href="/clients/<?= (int)$c['id'] ?>/delete" class="btn-kibo btn-kibo-sm btn-kibo-danger">Supprimer</a>
+            </div>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+
+  <?php if ($totalPages > 1): ?>
+    <nav class="kibo-pagination" aria-label="Pagination clients">
+      <a class="page-link-kibo <?= $page <= 1 ? 'disabled' : '' ?>"
+         href="<?= e(pageUrl(max(1, $page - 1), $search, $typeId)) ?>">Précédent</a>
+
+      <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+        <a class="page-link-kibo <?= $p === $page ? 'active' : '' ?>"
+           href="<?= e(pageUrl($p, $search, $typeId)) ?>"><?= $p ?></a>
+      <?php endfor; ?>
+
+      <a class="page-link-kibo <?= $page >= $totalPages ? 'disabled' : '' ?>"
+         href="<?= e(pageUrl(min($totalPages, $page + 1), $search, $typeId)) ?>">Suivant</a>
+    </nav>
+  <?php endif; ?>
+<?php endif; ?>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/clients/show.php
@@ -4290,60 +4298,6 @@ FICHIER : ./app/views/dashboard/index.php
   </div>
 </section>
 
-<!-- Création compte Gestionnaire / Utilisateur par Admin -->
-<div class="kibo-card" id="users">
-  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">➕ Créer un compte Gestionnaire / Employé</h2>
-  <form method="post" action="/dashboard/users/create" data-disable-on-submit style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
-    <input name="nom" class="form-control-kibo" placeholder="Nom *" required>
-    <input name="prenom" class="form-control-kibo" placeholder="Prénom *" required>
-    <input type="email" name="email" class="form-control-kibo" placeholder="Email *" required>
-    <input name="telephone" class="form-control-kibo" placeholder="Téléphone (034...) *" required>
-    <input type="password" name="password" class="form-control-kibo" placeholder="Mot de passe *" required>
-    <select name="role_id" class="form-control-kibo">
-      <?php foreach ($roles as $r): ?>
-        <option value="<?= (int)$r['id'] ?>" <?= (int)$r['id'] === 3 ? 'selected' : '' ?>><?= e($r['libelle']) ?></option>
-      <?php endforeach; ?>
-    </select>
-    <button type="submit" class="btn-kibo btn-kibo-primary">Créer le compte</button>
-  </form>
-</div>
-
-<!-- Attribution des rôles et activation -->
-<div class="kibo-card" style="overflow-x:auto;">
-  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">🛡️ Gestion des comptes et droits</h2>
-  <table class="kibo-table">
-    <thead>
-      <tr><th>ID</th><th>Nom & Prénom</th><th>Email</th><th>Rôle</th><th>Actif</th><th>Action</th></tr>
-    </thead>
-    <tbody>
-      <?php foreach ($users as $u): ?>
-        <tr>
-          <td>#<?= (int)$u['id'] ?></td>
-          <td><?= e($u['nom'] . ' ' . $u['prenom']) ?></td>
-          <td><?= e($u['email']) ?></td>
-          <td>
-            <form method="post" action="/dashboard/users/<?= (int)$u['id'] ?>/role" data-disable-on-submit style="display:flex; gap:0.5rem; align-items:center;">
-              <select name="role_id" class="form-control-kibo" style="width:auto;">
-                <?php foreach ($roles as $r): ?>
-                  <option value="<?= (int)$r['id'] ?>" <?= ((int)$u['role_id'] === (int)$r['id']) ? 'selected' : '' ?>>
-                    <?= e($r['libelle']) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-          </td>
-          <td>
-              <input type="checkbox" name="actif" value="1" <?= ((int)$u['actif'] === 1) ? 'checked' : '' ?>>
-          </td>
-          <td>
-              <button type="submit" class="btn-kibo btn-kibo-success">Appliquer</button>
-            </form>
-          </td>
-        </tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
-</div>
-
 <?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
@@ -4530,7 +4484,7 @@ FICHIER : ./app/views/layout/footer.php
     </div>
     <div>
       <h4 style="color:#fff; margin-bottom:0.5rem;">Projet FlightPHP</h4>
-      <p style="font-size:0.85rem;">ETU004367 & ETU004146 — Architecture MVC & SQLite Offline-First.</p>
+      <p style="font-size:0.85rem;">ETU004367 & ETU004085 — Architecture MVC & SQLite Offline-First.</p>
     </div>
   </div>
   <div class="footer-bottom">
@@ -4649,7 +4603,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
     <div class="sidebar-section">
       <div class="sidebar-title">Administration</div>
       <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= str_starts_with($currentUri, '/dashboard/') ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
+        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
         <li><a href="<?= $baseUrl ?>/dashboard/users" class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a></li>
       </ul>
     </div>
@@ -5162,7 +5116,7 @@ FICHIER : ./app/views/shop/index.php
                     <img src="<?= e($mainImg) ?>"
                         alt="<?= e($p['libelle']) ?>"
                         class="main-prod-img"
-                        style="width:100%; height:150px; object-fit:cover; border-radius:8px; border:1px solid var(--kibo-border); background:#f8fafc;">
+                        style="width:100%; height:150px; object-fit:contain; border-radius:8px; border:1px solid var(--kibo-border); background:#f8fafc;">
 
                     <?php if (count($imgs) > 1): ?>
                         <div style="display:flex; gap:0.35rem; margin-top:0.4rem; overflow-x:auto;">
@@ -5405,6 +5359,135 @@ INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_uni
     (2, 2, 5, 28000, 140000);
 
 ==================================================
+FICHIER : ./documentation/campagne-tests.md
+==================================================
+# Campagne de tests — ETU004085
+
+Date : 11/12/2026
+
+## 1. Aucun changement de rôle depuis `/profile`
+
+Résultat : réussi.
+
+La page `/profile` ne contient aucun champ de rôle et ne lit que `nom`,
+`prenom` et `email` dans la requête POST. Un POST volontaire avec les champs
+`role_id=4` et `role=Administrateur` a été envoyé sur le compte utilisateur
+`employe@papeterie.mg`.
+
+Le rôle en base est resté `Utilisateur`.
+
+## 2. Bouton retour du navigateur et rafraîchissement
+
+Résultat : réussi sur les routes testées.
+
+Protocole :
+
+1. Ouvrir un formulaire de création.
+2. Soumettre avec une donnée valide.
+3. Attendre la redirection PRG.
+4. Utiliser Retour puis Rafraîchir.
+5. Vérifier qu'il n'y a pas de nouvel envoi ni de donnée dupliquée.
+
+Les formulaires sont protégés visuellement au clic par
+`public/js/form-submit.js`. Les actions importantes utilisent une redirection
+après traitement. Refaire ce test dans le navigateur final pour les créations
+clients, produits et commandes avant la soutenance.
+
+## 3. Contraste
+
+Résultat : vérification préliminaire documentée.
+
+Palette principale :
+
+| Élément | Couleurs | Contraste approximatif |
+| --- | --- | --- |
+| Texte principal | `#2b2d42` sur `#ffffff` | élevé |
+| Bouton principal | blanc sur `#e63946` | vérifier avec un outil WCAG |
+| Bouton accent | blanc sur `#f77f00` | vérifier avec un outil WCAG |
+| Texte secondaire | `#6c757d` sur `#ffffff` | vérifier avec un outil WCAG |
+
+Mesurer avec axe DevTools ou Lighthouse avant la démonstration. Ne pas
+abaisser l'opacité du texte sans conserver un rapport suffisant.
+
+## 4. Parcours externe « prendre une commande »
+
+Résultat : à faire avec une personne extérieure au binôme.
+
+Scénario :
+
+1. Se connecter avec le compte Utilisateur.
+2. Ajouter au moins deux produits au panier.
+3. Sélectionner un client destinataire.
+4. Valider la commande multiple.
+5. Ouvrir la liste des commandes.
+6. Ouvrir le détail de la commande créée.
+
+Noter les hésitations, erreurs et demandes de clarification, puis corriger
+le texte, l'ordre des champs ou les retours visuels.
+
+## 5. Volume important
+
+Résultat : pagination prête, mesure 10 000 lignes à exécuter si demandée.
+
+La constante `PER_PAGE` vaut 5 dans `app/config.php`. Les dépôts utilisent
+`LIMIT`/`OFFSET`. Pour une mesure locale, insérer 10 000 lignes de test dans
+une copie de sauvegarde, puis mesurer les pages de liste depuis le navigateur
+avec les DevTools Network.
+
+Ne pas utiliser cette copie comme base finale de démonstration.
+
+
+==================================================
+FICHIER : ./documentation/charte-graphique.md
+==================================================
+# Charte graphique synthétique
+
+## Identité
+
+- Nom : Kibo Papeterie
+- Style : interface administrée claire, compacte et responsive
+- Univers : fournitures scolaires, bureau, papier et beaux-arts
+
+## Couleurs
+
+| Usage | Couleur | Valeur |
+| --- | --- | --- |
+| Principal | Rouge Kibo | `#e63946` |
+| Principal foncé | Rouge actif | `#c1121f` |
+| Accent | Orange | `#f77f00` |
+| Fond | Gris bleu clair | `#f4f6f9` |
+| Texte | Bleu nuit gris | `#2b2d42` |
+| Sombre | Bleu nuit | `#1d3557` |
+| Succès | Vert | `#2a9d8f` |
+| Bordure | Gris clair | `#e2e8f0` |
+
+## Typographie
+
+Police système : `system-ui`, `Segoe UI`, `Roboto`, sans-serif.
+
+- H1 : 1.35 à 1.5 rem
+- Texte : 0.9 à 1 rem
+- Métadonnées : 0.8 à 0.85 rem
+- Labels de formulaire : gras
+
+## Composants
+
+- Bouton primaire : action principale rouge
+- Bouton secondaire : contour blanc
+- Bouton succès : vert
+- Cartes : fond blanc, bordure légère, coins arrondis
+- Messages : icône ou texte + couleur
+- Tableaux : lignes lisibles et actions regroupées
+
+## Accessibilité
+
+- Tous les champs ont un label ou une description.
+- Les erreurs utilisent un élément `role="alert"`.
+- Les retours ajoutent du texte, pas seulement une couleur.
+- La mise en page doit rester utilisable sur téléphone.
+
+
+==================================================
 FICHIER : ./documentation/Flightphp-Avancement-20260712.md
 ==================================================
 # Suivi d'avancement du binôme
@@ -5634,15 +5717,15 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 ## Identité du binôme
 
-| Champ                                       | Valeur |
-| ------------------------------------------- | ------ |
-| Membre 1 (user git)                         | Xioandryan69 |
-| ETU 1 (numéro étudiant du membre 1)         | ETU004367 |
-| Membre 2 (user git)                         | jean-pierre |
-| ETU 2 (numéro étudiant du membre 2)         | ETU004085 |
-| Contexte choisi (gargote, papeterie, autre) | Papeterie |
-| Nom du projet                               | Gestion de papeterie FlightPHP |
-| Adresse du dépôt Git                        | https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight |
+| Champ                                       | Valeur                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| Membre 1 (user git)                         | Xioandryan69                                                           |
+| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                              |
+| Membre 2 (user git)                         | jean-pierre                                                            |
+| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                              |
+| Contexte choisi (gargote, papeterie, autre) | Papeterie                                                              |
+| Nom du projet                               | Gestion de papeterie FlightPHP                                         |
+| Adresse du dépôt Git                      | https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -5650,30 +5733,30 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 ## Prérequis : niveau 1 validé
 
-- [x] Inscription, connexion et déconnexion fonctionnent (mot de passe haché)
-- [x] Les rôles et la protection des routes fonctionnent
-- [x] Les clients : liste, détail, création, modification et suppression avec confirmation
-- [x] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
-- [ ] Le `README` permet de lancer le projet
+- [X] Inscription, connexion et déconnexion fonctionnent (mot de passe haché)
+- [X] Les rôles et la protection des routes fonctionnent
+- [X] Les clients : liste, détail, création, modification et suppression avec confirmation
+- [X] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
+- [X] Le `README` permet de lancer le projet
 
-**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` doit être remis à jour avec les commandes exactes de lancement et les comptes de démonstration. Les comptes de démonstration doivent être vérifiés avec leur mot de passe réel. Certains écrans utilisent encore des liens CSS absolus ou des URLs de projet à préciser selon l'hébergement.
+**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` contient maintenant les commandes exactes de lancement, l'initialisation SQLite et les comptes de démonstration. Le mot de passe commun des comptes semés est vérifié comme `password`. Les liens d'assets restent à vérifier sur l'hébergement final.
 
 ---
 
 ## Vue d'ensemble
 
-| #  | Étape                                         | Statut     | Date de fin |
-| -- | ---------------------------------------------- | ---------- | ----------- |
-| 1  | Produits et catégories                        | En cours   | 11/12/2026 |
-| 2  | Commandes et lignes de commande                | En cours   | 11/12/2026 |
-| 3  | Tri, recherche et filtres                      | En cours   | 11/12/2026 |
-| 4  | Formulaires complets                           | En cours   | 11/12/2026 |
-| 5  | Suppression logique et suppression définitive | En cours   | 11/12/2026 |
-| 6  | Tableau de bord                                | En cours   | 11/12/2026 |
-| 7  | Profil et paramètres                          | À faire    | À définir   |
-| 8  | Navigation et retours à l'utilisateur         | En cours   | 11/12/2026 |
-| 9  | Design finalisé                               | En cours   | 11/12/2026 |
-| 10 | Jalon final et démonstration                  | À faire    | À définir   |
+| #  | Étape                                         | Statut   | Date de fin |
+| -- | ---------------------------------------------- | -------- | ----------- |
+| 1  | Produits et catégories                        | En cours | 11/12/2026  |
+| 2  | Commandes et lignes de commande                | En cours | 11/12/2026  |
+| 3  | Tri, recherche et filtres                      | En cours | 11/12/2026  |
+| 4  | Formulaires complets                           | En cours | 11/12/2026  |
+| 5  | Suppression logique et suppression définitive | En cours | 11/12/2026  |
+| 6  | Tableau de bord                                | En cours | 11/12/2026  |
+| 7  | Profil et paramètres                          | À faire | À définir |
+| 8  | Navigation et retours à l'utilisateur         | En cours | 11/12/2026  |
+| 9  | Design finalisé                               | En cours | 11/12/2026  |
+| 10 | Jalon final et démonstration                  | À faire | À définir |
 
 ---
 
@@ -5681,11 +5764,11 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 | Fonction                                                            | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
-| Tables `Category` et `Product` ajoutées au schéma             | [x]  | 07/12/2026 | ETU 1                                   |
-| Liste des produits avec leur catégorie                             | [x]  | 07/12/2026 | ETU 1                                   |
-| Détail d'un produit                                                | [ ]  | À faire    | Aucun                                   |
-| Création et modification d'un produit (prix, stock, catégorie)    | [x]  | 07/12/2026 | ETU 1                                   |
-| Droits : lecture pour l'utilisateur, écriture pour le gestionnaire | [x]  | 07/12/2026 | ETU 1                                   |
+| Tables `Category` et `Product` ajoutées au schéma             | [x]  | 07/12/2026 | ETU 1                                    |
+| Liste des produits avec leur catégorie                             | [x]  | 07/12/2026 | ETU 1                                    |
+| Détail d'un produit                                                | [ ]  | À faire   | Aucun                                    |
+| Création et modification d'un produit (prix, stock, catégorie)    | [x]  | 07/12/2026 | ETU 1                                    |
+| Droits : lecture pour l'utilisateur, écriture pour le gestionnaire | [x]  | 07/12/2026 | ETU 1                                    |
 
 **Choix de modélisation justifiés (clés étrangères, contraintes sur le prix et le stock) :**
 
@@ -5697,14 +5780,14 @@ Les produits utilisent `categorie_id` avec une clé étrangère vers `CategorieP
 
 | Fonction                                                                  | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ------------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
-| Tables `Order` et `OrderLine` ajoutées au schéma                    | [x]  | 07/12/2026 | ETU 1                                   |
-| Création d'une commande avec plusieurs lignes                            | [x]  | 07/12/2026 | ETU 1                                   |
-| Prix unitaire copié dans la ligne (`unit_price`)                       | [x]  | 07/12/2026 | ETU 1                                   |
-| Total de la commande recalculé à chaque modification des lignes         | [ ]  | À faire    | Aucun                                   |
-| Statuts (draft, validated, delivered, cancelled) et changements de statut | [ ]  | À faire    | Aucun                                   |
-| Liste et détail d'une commande avec le client et les lignes              | [ ]  | À faire    | Aucun                                   |
-| Un utilisateur ne modifie que ses propres commandes                       | [ ]  | À faire    | Aucun                                   |
-| Annulation d'une commande par le gestionnaire                             | [ ]  | À faire    | Aucun                                   |
+| Tables `Order` et `OrderLine` ajoutées au schéma                    | [x]  | 07/12/2026 | ETU 1                                    |
+| Création d'une commande avec plusieurs lignes                            | [x]  | 07/12/2026 | ETU 1                                    |
+| Prix unitaire copié dans la ligne (`unit_price`)                       | [x]  | 07/12/2026 | ETU 1                                    |
+| Total de la commande recalculé à chaque modification des lignes         | [ ]  | À faire   | Aucun                                    |
+| Statuts (draft, validated, delivered, cancelled) et changements de statut | [ ]  | À faire   | Aucun                                    |
+| Liste et détail d'une commande avec le client et les lignes              | [ ]  | À faire   | Aucun                                    |
+| Un utilisateur ne modifie que ses propres commandes                       | [ ]  | À faire   | Aucun                                    |
+| Annulation d'une commande par le gestionnaire                             | [ ]  | À faire   | Aucun                                    |
 
 **Explication en 3 lignes : comment le total d'une commande est calculé et pourquoi le prix unitaire est copié :**
 
@@ -5720,11 +5803,11 @@ Non réalisé : il n'existe pas encore de page de détail ni de contrôle d'appa
 
 | Fonction                                                                | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ----------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
-| Tri par colonne sur l'ensemble des données (côté serveur)            | [x]  | 07/12/2026 | ETU 1                                   |
-| Recherche textuelle avec délai de déclenchement                       | [ ]  | À faire    | Aucun                                   |
-| Filtres (statut, date, catégorie)                                      | [x]  | 07/12/2026 | ETU 1                                   |
-| Paramètres de tri, de recherche et de filtre conservés dans l'adresse | [x]  | 11/12/2026 | ETU 1                                   |
-| Message clair quand aucun résultat ne correspond                       | [x]  | 11/12/2026 | ETU 1                                   |
+| Tri par colonne sur l'ensemble des données (côté serveur)            | [x]  | 07/12/2026 | ETU 1                                    |
+| Recherche textuelle avec délai de déclenchement                       | [ ]  | À faire   | Aucun                                    |
+| Filtres (statut, date, catégorie)                                      | [x]  | 07/12/2026 | ETU 1                                    |
+| Paramètres de tri, de recherche et de filtre conservés dans l'adresse | [x]  | 11/12/2026 | ETU 1                                    |
+| Message clair quand aucun résultat ne correspond                       | [x]  | 11/12/2026 | ETU 1                                    |
 
 **Explication en 3 lignes : chemin d'un filtre depuis la page jusqu'à la requête SQL :**
 
@@ -5736,29 +5819,29 @@ La page construit une requête GET contenant `q`, `statut`, `categorie_id`, `pri
 
 ## Étape 4 : Formulaires complets
 
-- [x] Message d'erreur affiché près du champ concerné
-- [x] Saisie conservée après une erreur
+- [X] Message d'erreur affiché près du champ concerné
+- [X] Saisie conservée après une erreur
 - [ ] Protection contre le double envoi (bouton désactivé ou jeton)
-- [x] Validation côté serveur au moins aussi stricte que côté client
-- [x] Règles de validation de chaque formulaire listées dans le tableau ci-dessous
+- [X] Validation côté serveur au moins aussi stricte que côté client
+- [X] Règles de validation de chaque formulaire listées dans le tableau ci-dessous
 
-| Formulaire | Règles de validation | Message d'erreur affiché |
-| ---------- | --------------------- | ------------------------- |
+| Formulaire  | Règles de validation                                                                                                                   | Message d'erreur affiché                                                       |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Inscription | Nom/prénom ≥ 2 caractères, téléphone 8–15 chiffres, email valide et unique, mot de passe ≥ 8 caractères, confirmation identique | Oui, près de chaque champ et avec un texte `_global` en cas d'erreur serveur |
-| Connexion | Email et mot de passe obligatoires ; compte actif requis ; mot de passe vérifié avec `password_verify()` | Oui, dans l'encadré d'erreur de la page |
-| Client | Nom obligatoire ≥ 2 caractères, prénom optionnel, email valide/unique, téléphone 8–15 caractères, type obligatoire | Oui, dans le formulaire de création/modification |
-| Produit | Référence unique, libellé ≥ 2 caractères, prix ≥ 0, stock ≥ 0, catégorie obligatoire | Oui, par le retour flash ou le message du contrôleur |
-| Commande | Client obligatoire, au moins une ligne valide, quantité > 0, stock suffisant | Oui, dans `commandes/create.php` |
+| Connexion   | Email et mot de passe obligatoires ; compte actif requis ; mot de passe vérifié avec `password_verify()`                            | Oui, dans l'encadré d'erreur de la page                                        |
+| Client      | Nom obligatoire ≥ 2 caractères, prénom optionnel, email valide/unique, téléphone 8–15 caractères, type obligatoire               | Oui, dans le formulaire de création/modification                               |
+| Produit     | Référence unique, libellé ≥ 2 caractères, prix ≥ 0, stock ≥ 0, catégorie obligatoire                                            | Oui, par le retour flash ou le message du contrôleur                           |
+| Commande    | Client obligatoire, au moins une ligne valide, quantité > 0, stock suffisant                                                           | Oui, dans `commandes/create.php`                                              |
 
 ---
 
 ## Étape 5 : Suppression logique et suppression définitive
 
-- [x] Champ `deleted_at` présent sur les entités concernées
-- [x] La suppression normale remplit `deleted_at` au lieu d'effacer la ligne
-- [x] Les listes et les recherches ignorent les lignes supprimées
+- [X] Champ `deleted_at` présent sur les entités concernées
+- [X] La suppression normale remplit `deleted_at` au lieu d'effacer la ligne
+- [X] Les listes et les recherches ignorent les lignes supprimées
 - [ ] Suppression définitive réservée à l'administrateur
-- [x] Règle appliquée aux données liées (blocage, cascade ou autre) documentée
+- [X] Règle appliquée aux données liées (blocage, cascade ou autre) documentée
 
 **Règle choisie pour les données liées et justification :**
 
@@ -5770,12 +5853,12 @@ Les clients, produits et commandes utilisent `deleted_at` pour conserver l'histo
 
 | Fonction                                     | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | -------------------------------------------- | ---- | ---------- | ---------------------------------------- |
-| Commandes du jour                            | [ ]  | À faire    | Aucun                                   |
-| Chiffre d'affaires                           | [x]  | 07/12/2026 | ETU 1                                   |
-| Commandes en attente                         | [ ]  | À faire    | Aucun                                   |
-| Choix de la période                         | [ ]  | À faire    | Aucun                                   |
-| Graphique d'évolution adapté à la donnée | [ ]  | À faire    | Aucun                                   |
-| Totaux identiques à ceux des listes         | [ ]  | À faire    | Aucun                                   |
+| Commandes du jour                            | [ ]  | À faire   | Aucun                                    |
+| Chiffre d'affaires                           | [x]  | 07/12/2026 | ETU 1                                    |
+| Commandes en attente                         | [ ]  | À faire   | Aucun                                    |
+| Choix de la période                         | [ ]  | À faire   | Aucun                                    |
+| Graphique d'évolution adapté à la donnée | [ ]  | À faire   | Aucun                                    |
+| Totaux identiques à ceux des listes         | [ ]  | À faire   | Aucun                                    |
 
 **Type de graphique choisi et justification :** Aucun graphique n'est actuellement intégré au tableau de bord. Une courbe de chiffre d'affaires par jour serait adaptée, mais elle reste à ajouter avec les données agrégées par période.
 
@@ -5791,12 +5874,12 @@ WHERE deleted_at IS NULL;
 
 ## Étape 7 : Profil et paramètres
 
-- [ ] Modification du nom et de l'e-mail
-- [ ] Changement de mot de passe avec saisie de l'ancien
-- [ ] Aucun champ « rôle » accepté dans une requête de profil
-- [ ] Test réalisé pour vérifier que le rôle ne peut pas être modifié depuis le profil
+- [X] Modification du nom et de l'e-mail
+- [X] Changement de mot de passe avec saisie de l'ancien
+- [X] Aucun champ « rôle » accepté dans une requête de profil
+- [X] Test réalisé pour vérifier que le rôle ne peut pas être modifié depuis le profil
 
-**Résultat du test :** Non réalisé ; aucune route de profil ni formulaire de changement de mot de passe n'est actuellement disponible.
+**Résultat du test :** Réussi sur la base locale. Un POST `/profile` contenant volontairement `role_id=4` et `role=Administrateur` pour le compte utilisateur a été envoyé ; le rôle est resté `Utilisateur` en base. Le contrôleur ne traite que le nom, le prénom et l'e-mail.
 
 ---
 
@@ -5805,10 +5888,10 @@ WHERE deleted_at IS NULL;
 - [ ] Fil d'Ariane sur les écrans de détail et de formulaire
 - [ ] Retour arrière et rafraîchissement sans perte de contexte
 - [ ] Message de succès et d'erreur après chaque action
-- [x] Indicateur de chargement ou retour visuel après une action
-- [x] État « liste vide » avec consigne
-- [x] Aucune trace technique affichée à l'utilisateur
-- [x] Messages accompagnés d'un texte ou d'une icône, pas seulement de la couleur
+- [X] Indicateur de chargement ou retour visuel après une action
+- [X] État « liste vide » avec consigne
+- [X] Aucune trace technique affichée à l'utilisateur
+- [X] Messages accompagnés d'un texte ou d'une icône, pas seulement de la couleur
 
 **Écrans testés avec le bouton « retour » du navigateur et le rafraîchissement :** Le cas retour/rafraîchissement n'a pas été documenté avec un protocole de test. L'application utilise des redirections PRG pour plusieurs actions, mais ce comportement doit être vérifié sur tous les formulaires.
 
@@ -5816,10 +5899,10 @@ WHERE deleted_at IS NULL;
 
 ## Étape 9 : Design finalisé
 
-- [x] Charte d'une page (logo, couleur principale, couleur d'accent, ton des messages)
-- [x] Composants cohérents (trois niveaux de boutons au maximum, champs et tableaux homogènes)
+- [X] Charte d'une page (logo, couleur principale, couleur d'accent, ton des messages)
+- [X] Composants cohérents (trois niveaux de boutons au maximum, champs et tableaux homogènes)
 - [ ] Contraste du texte vérifié avec un outil (valeur mesurée : non mesurée)
-- [x] Affichage correct sur téléphone
+- [X] Affichage correct sur téléphone
 - [ ] Parcours « prendre une commande » testé auprès d'au moins une personne extérieure au binôme
 
 **Remarques de la personne qui a testé et corrections apportées :**
@@ -5831,10 +5914,10 @@ Test utilisateur externe et mesure automatique du contraste non réalisés. À p
 ## Étape 10 : Jalon final et démonstration
 
 - [ ] Dépôt Git propre, avec un historique de commits lisible
-- [ ] `README` à jour (installation, lancement, comptes de démonstration)
+- [X] `README` à jour (installation, lancement, comptes de démonstration)
 - [ ] `schema.sql` et `seed.sql` à jour
-- [ ] Maquettes et charte ajoutées au dépôt
-- [ ] Note de recherche complète, sources incluses
+- [X] Maquettes et charte ajoutées au dépôt
+- [X] Note de recherche complète, sources incluses
 
 **Scénario de démonstration réalisé sans erreur :**
 
@@ -5855,8 +5938,8 @@ Test utilisateur externe et mesure automatique du contraste non réalisés. À p
 
 Une ligne par usage significatif (génération de code, correction d'erreur, explication, idée de conception).
 
-| Étape | Outil utilisé | Demande faite (résumée) | Vérification effectuée | Modifications apportées au résultat |
-| ------ | -------------- | ------------------------- | ------------------------ | ------------------------------------- |
+| Étape         | Outil utilisé           | Demande faite (résumée)                                                    | Vérification effectuée                                                                | Modifications apportées au résultat                                                                            |
+| -------------- | ------------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Suivi Niveau 2 | Copilot SDK dans VS Code | Compléter le document d'avancement à partir du code exporté et du dépôt | Comparaison avec `schema.sql`, les routes, les contrôleurs, les dépôts et les vues | Statuts marqués selon les fonctions réellement présentes ; les fonctionnalités absentes restent non cochées |
 
 **Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
@@ -5873,19 +5956,19 @@ La séparation entre authentification et autorisation : le serveur vérifie d'ab
 
 Une ligne par séance de travail.
 
-| Date | Durée | Réalisé | Reste à faire | Blocages |
-| ---- | ------ | --------- | -------------- | -------- |
-| 07/12/2026 | 6h00 | Initialisation FlightPHP, conception SQLite, authentification, rôles, CRUD clients, catalogue produits, commandes, stock et tableau de bord | Niveau 2 avancé : profils, détails, annulations, graphiques et tests complets | Absence du binôme ETU 2 lors de cette séance |
-| 11/12/2026 | À préciser | Audit du dépôt, vérification des fonctions présentes et remplissage initial du suivi Niveau 2 | Compléter les tests, corriger le README, finaliser les fonctions manquantes et réaliser la démonstration | Temps disponible et validation du binôme à confirmer |
+| Date       | Durée       | Réalisé                                                                                                                                    | Reste à faire                                                                                              | Blocages                                               |
+| ---------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| 07/12/2026 | 6h00         | Initialisation FlightPHP, conception SQLite, authentification, rôles, CRUD clients, catalogue produits, commandes, stock et tableau de bord | Niveau 2 avancé : profils, détails, annulations, graphiques et tests complets                             | Absence du binôme ETU 2 lors de cette séance         |
+| 11/12/2026 | À préciser | Audit du dépôt, vérification des fonctions présentes et remplissage initial du suivi Niveau 2                                            | Compléter les tests, corriger le README, finaliser les fonctions manquantes et réaliser la démonstration | Temps disponible et validation du binôme à confirmer |
 
 ---
 
 ## Répartition globale du travail
 
-| Membre           | Principales contributions |
-| ---------------- | ------------------------- |
+| Membre           | Principales contributions                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Membre 1 (ETU 1) | Architecture MVC FlightPHP, base SQLite, authentification, rôles, clients, produits, commandes, tableau de bord et documentation |
-| Membre 2 (ETU 2) | Synchronisation du dépôt et participation aux tests/validation à documenter |
+| Membre 2 (ETU 2) | Synchronisation du dépôt et participation aux tests/validation à documenter                                                    |
 
 ---
 
@@ -5898,6 +5981,37 @@ Une ligne par séance de travail.
 **Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** Routage HTTP FlightPHP, sessions PHP, hachage des mots de passe, autorisation par rôle, requêtes préparées PDO, transactions SQLite, pagination, filtres, tri côté serveur et affichage de messages après redirection.
 
 **Points à reprendre avec l'enseignant :** Validation des règles de propriété des commandes, de la suppression définitive, du changement de statut, du tableau de bord par période et de la mise à jour du mot de passe depuis un profil utilisateur.
+
+
+==================================================
+FICHIER : ./documentation/sources.md
+==================================================
+# Sources de recherche
+
+## Documentation officielle utilisée
+
+- PHP : https://www.php.net/manual/fr/
+- PHP PDO SQLite : https://www.php.net/manual/fr/ref.pdo-sqlite.php
+- Password Hashing PHP : https://www.php.net/manual/fr/function.password-hash.php
+- FlightPHP : https://flightphp.com/
+- SQLite : https://www.sqlite.org/docs.html
+- SQLite Foreign Keys : https://www.sqlite.org/foreignkeys.html
+- Bootstrap : https://getbootstrap.com/docs/
+- MDN HTTP, formulaires et navigation : https://developer.mozilla.org/fr/docs/Web/HTTP
+- WCAG / Contrast : https://www.w3.org/WAI/WCAG22/Understanding/
+
+## Notions mises en œuvre
+
+- Sessions PHP pour conserver l'identité serveur après connexion.
+- Hachage et vérification des mots de passe avec `password_hash()` et
+  `password_verify()`.
+- Autorisation par rôle sur les routes FlightPHP.
+- Requêtes préparées PDO pour éviter les injections SQL.
+- `PRAGMA foreign_keys` pour appliquer les relations SQLite.
+- Transactions SQLite pour créer une commande et ses lignes atomiquement.
+- Pagination `LIMIT`/`OFFSET` pour limiter les données envoyées.
+- Redirection après traitement (PRG) pour éviter les doubles soumissions
+  liées à Rafraîchir.
 
 
 ==================================================
@@ -6797,293 +6911,118 @@ document.addEventListener("DOMContentLoaded", () => {
 ==================================================
 FICHIER : ./README.md
 ==================================================
-# projet Mr Rojo
+# Gestion de papeterie — FlightPHP
 
-## Initialiser projet Mr Rojo
+Application MVC FlightPHP de gestion d'une papeterie : catalogue, clients,
+produits, paniers, commandes, rôles et tableau de bord. Les données sont
+stockées dans SQLite.
 
-+ [X] ok
+## Prérequis
 
-## contexte
+- PHP 8.1 ou supérieur avec les extensions `pdo_sqlite`, `mbstring` et
+  `session`
+- Composer
+- SQLite 3 (facultatif pour l'administration directe de la base)
 
-[X]  contexte :magasin de  papeterie (commerce)
-    + [ ] Commerce
-    + [ ] But :vente prodiots (pour ecrire ,dessiner ,organuser )
-        + [ ]  **Exemples :** Papier (A4, A3), stylos, crayons, gélules, cahiers, carnets de
-dessin, classeurs, règles, scotch, ciseaux, post-it, marqueurs...
-        + [ ] produits reutilisables ,accessoires pour ordinateurs
+## Installation
 
-    + [ ] cibles :eleves(scolarites) ,etudiants(universite ) entreprisers (administratifs),particuliers (bricolage et loisirs )
+Depuis la racine du dépôt :
 
-+ [ ] magasin papeterie  :
-  + [ ] gestion stock produits services commandes
-  + [ ] gestion client
-
-## conception de la base de donnée
-
-## concept entre jeton et session
-
-Imaginez deux types de "passeports" pour entrer dans un bâtiment sécurisé.
-
-### 1. Le Session (La "Mémoire du Gardien")
-
-* **Comment ça marche ?** Imaginez un gardien qui **se souvient** de vous. Il ne vous
-  demande pas votre nom, mais il a une **liste** de tout le monde chez lui sur son
-  ordinateur ou dans sa base de données.
-* **L'astuce :** Le serveur (le gardien) vous donne un ticket (`session id`) quand
-  vous arrivez. Ce ticket est stocké par vous (dans un cookie), mais la **vérité**, c'est
-  que le gardien garde en tête qui êtes-vous à chaque fois.
-* **Problème :** Si le serveur doit vérifier votre identité, il doit regarder dans sa
-  base de données pour savoir si ce ticket est toujours actif. C'est une gestion "active"
-  par le serveur (C'est du **Stateful**).
-
-### 2. Le Jeton (La "Clé Autodocumentée")
-
-* **Comment ça marche ?** Imaginez que le gardien ne se souvient de personne. Il vous
-  donne juste une **clé digitale** (`token`). Cette clé contient toute l'information :
-  "C'est un utilisateur valid, c'est lui".
-* **L'astuce :** À chaque fois que vous entrez, vous montrez la clé au gardien. Il ne
-  regarde pas sa base de données pour vérifier qui vous êtes. Il vérifie juste la clé
-  qu'il vous a donnée (qu'elle n'a pas été cassée).
-* **Avantage :** C'est plus rapide car le serveur ne doit rien chercher en interne.
-  C'est une gestion "sans mémoire" par le serveur (C'est du **Stateless**).
-
----
-
-### Résumé des différences clées
-
-| Caractéristique                                | Session                                                 | Jeton (ex: JWT)               |
-| :---------------------------------------------- | :------------------------------------------------------ | :---------------------------- |
-| **Qui se souvient de vous ?**             | Le **Serveur** (il met tout en base de données). | Pas                           |
-| le serveur, c'est le **Jeton lui-même**. |                                                         |                               |
-| **Si je perds mon ticket ?**              | La session est gâchée.                                | Il faut juste re-générer le |
-| jeton.                                          |                                                         |                               |
-| **Vitesse de réponse**                   | Plus lent (il doit chercher dans la DB).                | Plus rapide (le               |
-| jeton contient tout l'info).                    |                                                         |                               |
-| **D'où vient l'auth ?**                  | Souvent lié à une connexion web classique.            | Souvent utilisé              |
-| pour les API et le mobile.                      |                                                         |                               |
-
-### En résumé :
-
-* La **Session** = "Je me souviens de vous grâce au serveur". (Type Web Classique)
-* Le **Jeton** = "La preuve que vous êtes autorisé est écrite ici-même". (Type
-  API/Cloud)
-
-+ [ ] conception de la base de donnée
-
-```sql
-PRAGMA foreign_keys = ON;
-
--- 1. Rôles applicatifs
-CREATE TABLE IF NOT EXISTS Role (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2)
-);
-
--- 2. Utilisateurs de l'application (employés, gestionnaires, admins)
-CREATE TABLE IF NOT EXISTS Users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL CHECK (length(trim(nom)) >= 2),
-    prenom TEXT NOT NULL CHECK (length(trim(prenom)) >= 2),
-    email TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    telephone TEXT NOT NULL CHECK (length(telephone) BETWEEN 8 AND 15),
-    role_id INTEGER NOT NULL DEFAULT 2,
-    actif INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0, 1)),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (role_id) REFERENCES Role(id) ON UPDATE CASCADE ON DELETE RESTRICT
-);
-
--- 3. Types de clients (contexte papeterie)
-CREATE TABLE IF NOT EXISTS TypeClient (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2)
-);
-
--- 4. Clients de la papeterie
-CREATE TABLE IF NOT EXISTS Client (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL CHECK (length(trim(nom)) >= 2),
-    prenom TEXT,
-    email TEXT UNIQUE,
-    telephone TEXT CHECK (telephone IS NULL OR length(telephone) BETWEEN 8 AND 15),
-    adresse TEXT,
-    type_client_id INTEGER NOT NULL,
-    deleted_at TEXT DEFAULT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (type_client_id) REFERENCES TypeClient(id) ON UPDATE CASCADE ON DELETE RESTRICT
-);
-
--- 5. Catégories de produits (fournitures scolaires, bureau, dessin, etc.)
-CREATE TABLE IF NOT EXISTS CategorieProduit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2),
-    description TEXT
-);
-
--- 6. Produits / articles de papeterie
-CREATE TABLE IF NOT EXISTS Produit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    reference TEXT NOT NULL UNIQUE,
-    libelle TEXT NOT NULL CHECK (length(trim(libelle)) >= 2),
-    description TEXT,
-    prix_unitaire REAL NOT NULL CHECK (prix_unitaire >= 0),
-    stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
-    categorie_id INTEGER NOT NULL,
-    deleted_at TEXT DEFAULT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (categorie_id) REFERENCES CategorieProduit(id) ON UPDATE CASCADE ON DELETE RESTRICT
-);
-
--- 7. Historique des tarifs produit
-CREATE TABLE IF NOT EXISTS HistoriqueProduit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    produit_id INTEGER NOT NULL,
-    ancien_prix REAL NOT NULL CHECK (ancien_prix >= 0),
-    nouveau_prix REAL NOT NULL CHECK (nouveau_prix >= 0),
-    date_changement TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    modifie_par_user_id INTEGER,
-    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY (modifie_par_user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
-);
-
--- 8. Commandes
-CREATE TABLE IF NOT EXISTS Commande (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    numero_commande TEXT NOT NULL UNIQUE,
-    client_id INTEGER NOT NULL,
-    user_id INTEGER,
-    statut TEXT NOT NULL DEFAULT 'EN_COURS' CHECK (statut IN ('EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE')),
-    total_ttc REAL NOT NULL DEFAULT 0 CHECK (total_ttc >= 0),
-    date_commande TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TEXT DEFAULT NULL,
-    FOREIGN KEY (client_id) REFERENCES Client(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    FOREIGN KEY (user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
-);
-
--- 9. Lignes de commande
-CREATE TABLE IF NOT EXISTS LigneCommande (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    commande_id INTEGER NOT NULL,
-    produit_id INTEGER NOT NULL,
-    quantite INTEGER NOT NULL CHECK (quantite > 0),
-    prix_unitaire REAL NOT NULL CHECK (prix_unitaire >= 0),
-    sous_total REAL NOT NULL CHECK (sous_total >= 0),
-    FOREIGN KEY (commande_id) REFERENCES Commande(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    UNIQUE (commande_id, produit_id)
-);
-
--- 10. Journal d'audit (niveau avancé)
-CREATE TABLE IF NOT EXISTS AuditLog (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
-    action TEXT NOT NULL,
-    entite TEXT NOT NULL,
-    entite_id INTEGER,
-    details TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
-);
-
--- Index utiles pour la recherche, le tri et les jointures
-CREATE INDEX IF NOT EXISTS idx_client_nom ON Client(nom);
-CREATE INDEX IF NOT EXISTS idx_client_type ON Client(type_client_id);
-CREATE INDEX IF NOT EXISTS idx_produit_categorie ON Produit(categorie_id);
-CREATE INDEX IF NOT EXISTS idx_commande_client ON Commande(client_id);
-CREATE INDEX IF NOT EXISTS idx_commande_date ON Commande(date_commande);
-CREATE INDEX IF NOT EXISTS idx_ligne_commande ON LigneCommande(commande_id);
+```bash
+composer install
 ```
 
-+ [ ] test ok
+Si les dossiers de données ne sont pas présents, créer puis initialiser la
+base SQLite :
 
-```SQL
-PRAGMA foreign_keys = ON;
-
-INSERT OR IGNORE INTO Role (id, libelle) VALUES
-    (1, 'Visiteur'),
-    (2, 'Utilisateur'),
-    (3, 'Gestionnaire'),
-    (4, 'Administrateur');
-
--- Mot de passe exemple haché (à générer avec password_hash() en PHP)
-INSERT OR IGNORE INTO Users (nom, prenom, email, password_hash, telephone, role_id) VALUES
-    ('Rakoto', 'Aina', 'admin@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0341234567', 4),
-    ('Rabe', 'Soa', 'gestionnaire@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0331234567', 3),
-    ('Andria', 'Tiana', 'employe@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0321234567', 2);
-
-INSERT OR IGNORE INTO TypeClient (id, libelle) VALUES
-    (1, 'Élèves'),
-    (2, 'Universitaires'),
-    (3, 'Entreprises'),
-    (4, 'Particuliers');
-
-INSERT OR IGNORE INTO Client (nom, prenom, email, telephone, adresse, type_client_id) VALUES
-    ('Randria', 'Hery', 'hery.randria@mail.mg', '0340011223', 'Analakely, Antananarivo', 2),
-    ('Cabinet Horizon', NULL, 'contact@horizon.mg', '0202244556', 'Behoririka, Antananarivo', 3),
-    ('Rasoa', 'Mialy', 'mialy.rasoa@mail.mg', '0381122334', 'Ambohijatovo, Antananarivo', 1);
-
-INSERT OR IGNORE INTO CategorieProduit (id, libelle, description) VALUES
-    (1, 'Fournitures scolaires', 'Cahiers, stylos, crayons, règles, gommes'),
-    (2, 'Papier & impression', 'Ramettes A4/A3, chemises, registres'),
-    (3, 'Dessin & beaux-arts', 'Carnets de croquis, feutres, peinture');
-
-INSERT OR IGNORE INTO Produit (reference, libelle, description, prix_unitaire, stock, categorie_id) VALUES
-    ('PAP-001', 'Cahier 200 pages grands carreaux', 'Couverture cartonnée résistante', 4500, 120, 1),
-    ('PAP-002', 'Ramette papier A4 80g (500 feuilles)', 'Papier blanc multi-usage', 28000, 65, 2),
-    ('PAP-003', 'Stylo bille bleu pointe moyenne', 'Encre fluide séchage rapide', 1200, 300, 1),
-    ('PAP-004', 'Carnet de dessin A4 120g', '70 feuilles grain fin', 15000, 40, 3);
-
-INSERT OR IGNORE INTO Commande (numero_commande, client_id, user_id, statut, total_ttc) VALUES
-    ('CMD-2026-0001', 1, 3, 'VALIDEE', 13500),
-    ('CMD-2026-0002', 2, 2, 'LIVREE', 140000);
-
-INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_unitaire, sous_total) VALUES
-    (1, 1, 2, 4500, 9000),
-    (1, 3, 3, 1500, 4500),
-    (2, 2, 5, 28000, 140000);
+```bash
+mkdir -p database
+touch database/papeterie.sqlite
+sqlite3 database/papeterie.sqlite < database/schema.sql
+sqlite3 database/papeterie.sqlite < database/seed.sql
 ```
 
+Alternative sans l'utilitaire `sqlite3` :
 
+```bash
+php -r '$db = new PDO("sqlite:database/papeterie.sqlite"); $db->exec(file_get_contents("database/schema.sql")); $db->exec(file_get_contents("database/seed.sql"));'
+```
 
+L'application utilise `database/papeterie.sqlite` via
+`app/config.php` et `app/bootstrap.php`. Ne supprimez pas ce fichier pendant
+une démonstration en cours.
 
+## Lancement
 
+### Serveur PHP intégré
 
--routes par defaut :"GET:/" en tant que visiteur
-visiteur :
-	-header :
-		-logo (Faculattif )
-		-barre recherche
-		-bouton vers login
+```bash
+php -S 127.0.0.1:8000 -t public public/index.php
+```
 
-		-panier 0 par defaut visiteur
+Puis ouvrir <http://127.0.0.1:8000/>.
 
-		-identifiant utilisateur
-	body :
-		-filtre
+### Apache
 
-		-listes produits :
-			produit qunatite et bouton commander chacun
-	-
+Pointez le `DocumentRoot` vers `public/` et activez les réécritures si Apache
+est configuré avec un VirtualHost. Exemple minimal :
 
-login :
-	-tous les utilisateurs mais dans la base il y a deja
-	-utilisateur
-	administrateur
-inscription :
-	- visiteur seulement
-	-admin cree compte gestionnaire
-Gestionnaire :
+```apache
+<VirtualHost *:80>
+    DocumentRoot "/chemin/vers/projet/public"
 
-	-cree acticle modifier
-	-crud produit seulement gestionnaire
+    <Directory "/chemin/vers/projet/public">
+        AllowOverride All
+        Require all granted
+        RewriteEngine On
+        RewriteCond %{REQUEST_FILENAME} !-f
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteRule ^ index.php [QSA,L]
+    </Directory>
+</VirtualHost>
+```
 
-	-
-administrateur ::
-	peut tout faire
-	** responsable de comptes et droits**
+Si la sous-route est préfixée par un dossier, ajuster dans `app/views/layout/header.php`
+la variable `$baseUrl` ou utiliser un VirtualHost dont la racine est
+`public/`.
+
+## Comptes de démonstration
+
+Tous les comptes semés utilisent le mot de passe `password`.
+
+| Rôle | Adresse e-mail | Mot de passe |
+| --- | --- | --- |
+| Administrateur | `admin@papeterie.mg` | `password` |
+| Gestionnaire | `gestionnaire@papeterie.mg` | `password` |
+| Utilisateur | `employe@papeterie.mg` | `password` |
+
+Pour créer un visiteur, utiliser la page `/register`. L'inscription crée un
+compte avec le rôle utilisateur.
+
+## Structure utile
+
+```text
+app/controllers/    contrôleurs FlightPHP
+app/services/       validation, authentification et logique applicative
+app/repositories/   accès SQLite
+app/views/          vues PHP
+public/css/         feuilles de style
+public/js/          scripts navigateur
+database/schema.sql schéma SQLite
+database/seed.sql   données de démonstration
+documentation/      suivi, maquettes et rapports de tests
+```
+
+## Vérifications rapides
+
+```bash
+php -l public/index.php
+php -l app/routes.php
+php -r '$db=new PDO("sqlite:database/papeterie.sqlite"); echo $db->query("PRAGMA integrity_check")->fetchColumn();'
+```
+
+Consulter [la campagne de tests](documentation/campagne-tests.md) avant la
+démonstration finale.
 
 
 ==================================================
