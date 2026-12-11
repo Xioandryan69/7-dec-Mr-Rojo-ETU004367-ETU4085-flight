@@ -125,4 +125,10 @@ class ProduitRepository
         $stmt = $this->pdo->prepare("UPDATE Produit SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id");
         return $stmt->execute([':id' => $id]);
     }
+
+    public function hardDelete(int $id): bool
+    {
+        $stmt = $this->pdo->prepare("DELETE FROM Produit WHERE id = :id");
+        return $stmt->execute([':id' => $id]);
+    }
 }

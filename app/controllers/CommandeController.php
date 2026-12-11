@@ -7,15 +7,15 @@ class CommandeController
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
 
-        $search = trim((string)($req->query->q ?? ''));
-        $statut = trim((string)($req->query->statut ?? ''));
-        $page = max(1, (int)($req->query->page ?? 1));
+        $search = trim((string) ($req->query->q ?? ''));
+        $statut = trim((string) ($req->query->statut ?? ''));
+        $page = max(1, (int) ($req->query->page ?? 1));
         $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
         $user = AuthService::currentUser();
-        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
 
         $total = $repo->countFiltered($search, $statut, $userId);
-        $totalPages = max(1, (int)ceil($total / $perPage));
+        $totalPages = max(1, (int) ceil($total / $perPage));
         $page = min($page, $totalPages);
         $offset = ($page - 1) * $perPage;
 
@@ -36,20 +36,31 @@ class CommandeController
         ]);
     }
 
-    public static function show(string $id): void
+public static function show(string $id): void
     {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
         $user = AuthService::currentUser();
-        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
-        $order = (new CommandeRepository(Flight::db()))->findDetailedOrder((int)$id, $userId);
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
+        $order = $repo->findDetailedOrder((int) $id, $userId);
 
         if ($order === null) {
             Flight::notFound();
             return;
         }
 
+        $canEditLines = !in_array($order['commande']['statut'], ['LIVREE', 'ANNULEE'], true);
+
         Flight::render('commandes/show', [
             'commande' => $order['commande'],
             'lignes' => $order['lignes'],
+            'produits' => $canEditLines ? $repo->getActiveProduits() : [],
+            'canEditLines' => $canEditLines,
             'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
             'flash' => $_SESSION['flash'] ?? null,
         ]);
@@ -58,9 +69,9 @@ class CommandeController
 
     public static function updateStatus(string $id): void
     {
-        $status = trim((string)(Flight::request()->data->statut ?? ''));
+        $status = trim((string) (Flight::request()->data->statut ?? ''));
         try {
-            (new CommandeRepository(Flight::db()))->changeStatus((int)$id, $status);
+            (new CommandeRepository(Flight::db()))->changeStatus((int) $id, $status);
             $_SESSION['flash'] = [
                 'type' => 'success',
                 'message' => 'Le statut de la commande a été mis à jour.',
@@ -69,7 +80,7 @@ class CommandeController
             $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
         }
 
-        Flight::redirect('/commandes/' . (int)$id);
+        Flight::redirect('/commandes/' . (int) $id);
     }
 
     public static function createForm(): void
@@ -90,9 +101,9 @@ class CommandeController
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
 
-        $clientId = (int)($req->data->client_id ?? 0);
-        $prodIds = (array)($req->data->produit_id ?? []);
-        $quantities = (array)($req->data->quantite ?? []);
+        $clientId = (int) ($req->data->client_id ?? 0);
+        $prodIds = (array) ($req->data->produit_id ?? []);
+        $quantities = (array) ($req->data->quantite ?? []);
 
         if ($clientId <= 0) {
             Flight::render('commandes/create', [
@@ -106,8 +117,8 @@ class CommandeController
         // Regrouper les quantités par produit si sélectionné plusieurs fois
         $aggregated = [];
         foreach ($prodIds as $idx => $pid) {
-            $pidInt = (int)$pid;
-            $qtyInt = (int)($quantities[$idx] ?? 0);
+            $pidInt = (int) $pid;
+            $qtyInt = (int) ($quantities[$idx] ?? 0);
             if ($pidInt > 0 && $qtyInt > 0) {
                 $aggregated[$pidInt] = ($aggregated[$pidInt] ?? 0) + $qtyInt;
             }
@@ -130,5 +141,108 @@ class CommandeController
                 'error' => $e->getMessage(),
             ]);
         }
+
+
+    }
+
+    private static function currentUserId(): ?int
+    {
+        $user = AuthService::currentUser();
+        return isset($user['id']) ? (int) $user['id'] : null;
+    }
+
+    private static function assertOrderAccess(int $commandeId, CommandeRepository $repo): array
+    {
+        $commande = $repo->findById($commandeId);
+        if (!$commande) {
+            Flight::notFound();
+            exit;
+        }
+
+        if (AuthService::roleName() === 'Utilisateur') {
+            $userId = self::currentUserId();
+            if ($userId === null || (int) ($commande['user_id'] ?? 0) !== $userId) {
+                http_response_code(403);
+                Flight::render('errors/403', [
+                    'role' => AuthService::roleName(),
+                    'allowedRoles' => ['Propriétaire de la commande', 'Gestionnaire', 'Administrateur'],
+                ]);
+                exit;
+            }
+        }
+
+        return $commande;
+    }
+
+    public static function addLine(string $id): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $produitId = (int) (Flight::request()->data->produit_id ?? 0);
+        $quantite = (int) (Flight::request()->data->quantite ?? 0);
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->addOrIncrementLine((int) $id, $produitId, $quantite, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Ligne ajoutée et total mis à jour.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
+    }
+
+    public static function updateLine(string $id, string $ligneId): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id) || !ctype_digit($ligneId)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $quantite = (int) (Flight::request()->data->quantite ?? 0);
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->updateLineQuantity((int) $id, (int) $ligneId, $quantite, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Quantité mise à jour et total recalculé.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
+    }
+
+    public static function deleteLine(string $id, string $ligneId): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id) || !ctype_digit($ligneId)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->deleteLine((int) $id, (int) $ligneId, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Ligne supprimée et total recalculé.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
     }
 }

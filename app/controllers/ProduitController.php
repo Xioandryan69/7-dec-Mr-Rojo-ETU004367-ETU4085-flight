@@ -156,4 +156,29 @@ class ProduitController
         }
         Flight::redirect('/produits/manage');
     }
+
+    public static function forceDestroy(string $id): void
+    {
+        AuthService::requireRoles(['Administrateur']);
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new ProduitRepository(Flight::db());
+        try {
+            $deleted = $repo->hardDelete((int)$id);
+            if (!$deleted) {
+                Flight::notFound();
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article supprimé définitivement de la base.'];
+        } catch (PDOException $e) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Suppression définitive impossible : cet article figure dans des commandes.'
+            ];
+        }
+        Flight::redirect('/produits/manage');
+    }
 }

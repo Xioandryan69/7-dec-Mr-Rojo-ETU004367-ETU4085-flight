@@ -195,4 +195,29 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé (archivé).'];
         Flight::redirect('/clients');
     }
+
+    public static function forceDestroy(string $id): void
+    {
+        AuthService::requireRoles(['Administrateur']);
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = self::makeRepo();
+        try {
+            $deleted = $repo->hardDelete((int)$id);
+            if (!$deleted) {
+                Flight::notFound();
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé définitivement.'];
+        } catch (PDOException $e) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Suppression définitive impossible : des commandes sont liées à ce client.'
+            ];
+        }
+        Flight::redirect('/clients');
+    }
 }

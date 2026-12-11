@@ -1,5 +1,11 @@
 <?php require __DIR__ . '/../layout/header.php'; ?>
 
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Catalogue</a> &rsaquo;
+  <span><?= e($produit['categorie_libelle']) ?></span> &rsaquo;
+  <span><?= e($produit['libelle']) ?></span>
+</nav>
+
 <div class="kibo-toolbar">
   <div>
     <h1 style="font-size:1.35rem; margin:0;"><?= e($produit['libelle']) ?></h1>

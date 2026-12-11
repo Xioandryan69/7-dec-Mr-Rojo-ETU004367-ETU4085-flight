@@ -105,7 +105,7 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
+<form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
       <div id="formStatus" class="alert d-none"></div>
       <script src="/js/form-submit.js" defer></script>
 
@@ -153,6 +153,8 @@ require __DIR__ . '/../layout/header.php';
     <div class="auth-footer">
       Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
+    <script src="/js/form-submit.js" defer></script>
+<script src="/js/validation-ajax.js" defer></script>
   </div>
 </div>
 

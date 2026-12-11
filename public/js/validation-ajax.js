@@ -28,7 +28,7 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.keys(map).forEach((k) => {
       const input = document.querySelector(map[k].input);
       const err = document.querySelector(map[k].err);
-      input.classList.remove("is-invalid", "is-valid");
+      if (input) input.classList.remove("is-invalid", "is-valid");
       if (err) err.textContent = "";
     });
     setStatus(null, "");
@@ -36,7 +36,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyServerResult(data) {
     if (data.values && data.values.telephone) {
-      document.querySelector("#telephone").value = data.values.telephone;
+      const telInput = document.querySelector("#telephone");
+      if (telInput) telInput.value = data.values.telephone;
     }
 
     Object.keys(map).forEach((k) => {
@@ -44,15 +45,16 @@ document.addEventListener("DOMContentLoaded", () => {
       const err = document.querySelector(map[k].err);
       const msg = (data.errors && data.errors[k]) ? data.errors[k] : "";
 
-      if (msg) {
-        input.classList.add("is-invalid");
-        input.classList.remove("is-valid");
-        if (err) err.textContent = msg;
-      } else {
-        input.classList.remove("is-invalid");
-        input.classList.add("is-valid");
-        if (err) err.textContent = "";
+      if (input) {
+        if (msg) {
+          input.classList.add("is-invalid");
+          input.classList.remove("is-valid");
+        } else {
+          input.classList.remove("is-invalid");
+          input.classList.add("is-valid");
+        }
       }
+      if (err) err.textContent = msg;
     });
 
     if (data.errors && data.errors._global) {
@@ -75,23 +77,41 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     clearFeedback();
 
+    const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+    if (submitBtn) {
+      if (!submitBtn.dataset.originalLabel) {
+        submitBtn.dataset.originalLabel = submitBtn.tagName === "INPUT" ? submitBtn.value : submitBtn.textContent;
+      }
+      submitBtn.disabled = true;
+      if (submitBtn.tagName === "INPUT") submitBtn.value = "Validation…";
+      else submitBtn.textContent = "Validation…";
+    }
+
     try {
       const data = await callValidate();
       applyServerResult(data);
 
       if (data.ok) {
         setStatus("success", "Validation OK ✅ Envoi en cours...");
-        form.submit();
+        if (submitBtn) {
+          if (submitBtn.tagName === "INPUT") submitBtn.value = "Envoi en cours…";
+          else submitBtn.textContent = "Envoi en cours…";
+        }
+        HTMLFormElement.prototype.submit.call(form);
       } else {
         setStatus("danger", "Veuillez corriger les erreurs.");
+        form.dispatchEvent(new CustomEvent("kibo:enable-submit", { bubbles: true }));
       }
     } catch (err) {
       setStatus("warning", err.message || "Une erreur est survenue.");
+      form.dispatchEvent(new CustomEvent("kibo:enable-submit", { bubbles: true }));
     }
   });
 
   Object.keys(map).forEach((k) => {
-    document.querySelector(map[k].input).addEventListener("blur", async () => {
+    const el = document.querySelector(map[k].input);
+    if (!el) return;
+    el.addEventListener("blur", async () => {
       try {
         const data = await callValidate();
         applyServerResult(data);
