@@ -73,9 +73,9 @@ Flight::route('POST /dashboard/users/@id/role', function ($id) {
     DashboardController::updateUserRole((string)$id);
 });
 
-// 5. Clients (Utilisateur, Gestionnaire, Administrateur)
+// 5. Clients (Gestionnaire, Administrateur)
 Flight::route('GET /clients', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ClientController::index();
 });
 Flight::route('GET /clients/create', function () {
