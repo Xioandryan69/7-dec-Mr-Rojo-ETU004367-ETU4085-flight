@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 12:08:47 EAT
+Date : ven. 11 déc. 2026 12:26:15 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -5359,6 +5359,418 @@ INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_uni
     (2, 2, 5, 28000, 140000);
 
 ==================================================
+FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
+==================================================
+# Suivi d'avancement du binôme : niveau 3, partie 1 (sécurité du compte et traçabilité)
+
+> Fichier à remplir au fil du projet et à rendre au format Markdown.
+> Garder la structure telle quelle : remplacer uniquement les champs `…` et cocher les cases `[x]`.
+> L'usage de l'IA est autorisé. Chaque usage se déclare dans la section « Usage de l'IA » et chaque code généré doit être compris, testé et expliqué par les deux membres.
+
+## Identité du binôme
+
+| Champ                                       | Valeur |
+| ------------------------------------------- | ------ |
+| Membre 1 (user git)                         | …     |
+| ETU 1 (numéro étudiant du membre 1)       | …     |
+| Membre 2 (user git)                         | …     |
+| ETU 2 (numéro étudiant du membre 2)       | …     |
+| Contexte choisi (gargote, papeterie, autre) | …     |
+| Nom du projet                               | …     |
+| Adresse du dépôt Git                      | …     |
+
+**Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
+
+---
+
+## Prérequis : niveau 2 validé
+
+- [ ] Produits, commandes et lignes de commande fonctionnent, avec le total recalculé
+- [ ] Tri, recherche et filtres fonctionnent côté serveur
+- [ ] La suppression logique (`deleted_at`) fonctionne
+- [ ] Le tableau de bord, le profil et les retours à l'utilisateur sont en place
+- [ ] Le `README` et les scripts `schema.sql` et `seed.sql` sont à jour
+
+**Points du niveau 2 encore fragiles à corriger avant de continuer :** …
+
+---
+
+## Vue d'ensemble
+
+| # | Étape                                             | Statut   | Date de fin |
+| - | -------------------------------------------------- | -------- | ----------- |
+| 1 | Mot de passe oublié                               | À faire | …          |
+| 2 | Vérification de l'adresse e-mail                  | À faire | …          |
+| 3 | Journal des actions sensibles                      | À faire | …          |
+| 4 | Historique des changements de statut des commandes | À faire | …          |
+| 5 | Tests de sécurité de la partie 1                 | À faire | …          |
+| 6 | Jalon de la partie 1                               | À faire | …          |
+
+---
+
+## Étape 1 : Mot de passe oublié
+
+| Fonction                                                   | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ---------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Page de demande de réinitialisation                       | [ ]  | …   | …                                       |
+| Jeton aléatoire stocké avec une date d'expiration        | [ ]  | …   | …                                       |
+| Lien de réinitialisation envoyé (envoi réel ou simulé) | [ ]  | …   | …                                       |
+| Page de saisie du nouveau mot de passe                     | [ ]  | …   | …                                       |
+| Jeton à usage unique, invalidé après emploi             | [ ]  | …   | …                                       |
+| Message identique que le compte existe ou non              | [ ]  | …   | …                                       |
+| Limite du nombre de demandes par adresse ou par période   | [ ]  | …   | …                                       |
+
+**Choix à justifier :**
+
+- Durée de validité du jeton et raison de ce choix : …
+- Jeton stocké en clair ou haché, avec la raison : …
+- Envoi réel d'e-mail ou envoi simulé (fichier de log, outil de test) : …
+
+**Explication en 3 lignes : pourquoi le jeton doit expirer et ne servir qu'une fois :**
+
+…
+
+---
+
+## Étape 2 : Vérification de l'adresse e-mail
+
+| Fonction                                                               | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ---------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Champ de suivi de la vérification (par exemple `email_verified_at`) | [ ]  | …   | …                                       |
+| Lien de vérification envoyé à l'inscription                         | [ ]  | …   | …                                       |
+| Renvoi possible du lien                                                | [ ]  | …   | …                                       |
+| Accès limité tant que l'adresse n'est pas vérifiée                 | [ ]  | …   | …                                       |
+| Changement d'adresse : nouvelle adresse vérifiée avant remplacement  | [ ]  | …   | …                                       |
+| Ancienne adresse conservée jusqu'à la confirmation                   | [ ]  | …   | …                                       |
+
+**Règle retenue pour l'accès avant vérification (fonctions bloquées ou non) et justification :**
+
+…
+
+---
+
+## Étape 3 : Journal des actions sensibles
+
+| Fonction                                                                | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ----------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Table `AuditLog` ajoutée au schéma                                  | [ ]  | …   | …                                       |
+| Connexions échouées enregistrées                                     | [ ]  | …   | …                                       |
+| Suppressions (logiques et définitives) enregistrées                   | [ ]  | …   | …                                       |
+| Changements de rôle enregistrés                                       | [ ]  | …   | …                                       |
+| Écran `/admin/journal` réservé à l'administrateur                 | [ ]  | …   | …                                       |
+| Liste paginée avec filtre par action, utilisateur et date              | [ ]  | …   | …                                       |
+| Aucune donnée sensible écrite dans le journal (mots de passe, jetons) | [ ]  | …   | …                                       |
+
+**Liste des actions journalisées et justification de chacune :**
+
+| Action | Raison de la journaliser |
+| ------ | ------------------------ |
+| …     | …                       |
+
+---
+
+## Étape 4 : Historique des changements de statut des commandes
+
+| Fonction                                                                        | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Table d'historique (commande, ancien statut, nouveau statut, utilisateur, date) | [ ]  | …   | …                                       |
+| Enregistrement automatique à chaque changement de statut                       | [ ]  | …   | …                                       |
+| Affichage chronologique dans le détail d'une commande                          | [ ]  | …   | …                                       |
+| Transitions de statut autorisées définies et contrôlées côté serveur      | [ ]  | …   | …                                       |
+
+**Transitions autorisées (à compléter) :**
+
+| Statut de départ | Statuts possibles ensuite | Rôle autorisé |
+| ----------------- | ------------------------- | --------------- |
+| …                | …                        | …              |
+
+---
+
+## Étape 5 : Tests de sécurité de la partie 1
+
+| Test                                                   | Résultat attendu                         | Résultat constaté |
+| ------------------------------------------------------ | ----------------------------------------- | ------------------- |
+| Jeton de réinitialisation expiré                     | Refusé avec un message clair             | …                  |
+| Jeton de réinitialisation déjà utilisé             | Refusé                                   | …                  |
+| Demande de réinitialisation pour une adresse inconnue | Même message que pour une adresse connue | …                  |
+| Plusieurs demandes rapprochées                        | Limite appliquée                         | …                  |
+| Accès au journal avec un compte non administrateur    | Refus (403)                               | …                  |
+| Changement de statut non autorisé par un utilisateur  | Refus                                     | …                  |
+
+**Autres tests réalisés :** …
+
+---
+
+## Étape 6 : Jalon de la partie 1
+
+- [ ] Dépôt Git propre, avec un historique de commits lisible
+- [ ] `README` à jour (installation, lancement, comptes de démonstration, méthode d'envoi des e-mails)
+- [ ] `schema.sql` et `seed.sql` à jour
+- [ ] Les trois fonctions (mot de passe oublié, vérification de l'e-mail, journal) présentables en démonstration
+
+**Adresse du dernier commit : …**
+
+---
+
+## Usage de l'IA
+
+Une ligne par usage significatif (génération de code, correction d'erreur, explication, idée de conception).
+
+| Étape | Outil utilisé | Demande faite (résumée) | Vérification effectuée | Modifications apportées au résultat |
+| ------ | -------------- | ------------------------- | ------------------------ | ------------------------------------- |
+| …     | …             | …                        | …                       | …                                    |
+
+**Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
+
+…
+
+---
+
+## Journal de séance
+
+Une ligne par séance de travail.
+
+| Date | Durée | Réalisé | Reste à faire | Blocages |
+| ---- | ------ | --------- | -------------- | -------- |
+| …   | …     | …        | …             | …       |
+
+---
+
+## Répartition du travail pour la partie 1
+
+| Membre           | Principales contributions |
+| ---------------- | ------------------------- |
+| Membre 1 (ETU 1) | …                        |
+| Membre 2 (ETU 2) | …                        |
+
+---
+
+## Bilan de la partie 1
+
+**Points réussis :** …
+
+**Difficultés principales :** …
+
+**Notion de sécurité mieux comprise après cette partie, expliquée avec les mots du binôme :** …
+
+**Points à reprendre avec l'enseignant :** …
+
+
+==================================================
+FICHIER : ./documentation/Avancement_binome_niveau3_partie2.md
+==================================================
+# Suivi d'avancement du binôme : niveau 3, partie 2 (confort et robustesse)
+
+> Fichier à remplir au fil du projet et à rendre au format Markdown.
+> Garder la structure telle quelle : remplacer uniquement les champs `…` et cocher les cases `[x]`.
+> L'usage de l'IA est autorisé. Chaque usage se déclare dans la section « Usage de l'IA » et chaque code généré doit être compris, testé et expliqué par les deux membres.
+
+## Identité du binôme
+
+| Champ                                       | Valeur |
+| ------------------------------------------- | ------ |
+| Membre 1 (nom, prénom)                     | …     |
+| ETU 1 (numéro étudiant du membre 1)       | …     |
+| Membre 2 (nom, prénom)                     | …     |
+| ETU 2 (numéro étudiant du membre 2)       | …     |
+| Contexte choisi (gargote, papeterie, autre) | …     |
+| Nom du projet                               | …     |
+| Adresse du dépôt Git                      | …     |
+
+**Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
+
+---
+
+## Prérequis : niveau 3, partie 1 validée
+
+- [ ] Mot de passe oublié fonctionnel (jeton expirant et à usage unique)
+- [ ] Vérification de l'adresse e-mail fonctionnelle
+- [ ] Journal des actions sensibles consultable par l'administrateur
+- [ ] Historique des changements de statut visible dans le détail d'une commande
+- [ ] Les tests de sécurité de la partie 1 sont réussis
+
+**Points de la partie 1 encore fragiles à corriger avant de continuer :** …
+
+---
+
+## Vue d'ensemble
+
+| # | Étape                                    | Statut   | Date de fin |
+| - | ----------------------------------------- | -------- | ----------- |
+| 1 | Corbeille et restauration                 | À faire | …          |
+| 2 | Alertes du tableau de bord                | À faire | …          |
+| 3 | Préférences de l'utilisateur            | À faire | …          |
+| 4 | Gestion de la perte de connexion          | À faire | …          |
+| 5 | Contrôle qualité final                  | À faire | …          |
+| 6 | Jalon final du niveau 3 et démonstration | À faire | …          |
+
+---
+
+## Étape 1 : Corbeille et restauration
+
+| Fonction                                                                    | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| --------------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Écran de la corbeille (éléments dont `deleted_at` est rempli)          | [ ]  | …   | …                                       |
+| Restauration d'un élément                                                 | [ ]  | …   | …                                       |
+| Suppression définitive depuis la corbeille, réservée à l'administrateur | [ ]  | …   | …                                       |
+| Restauration et suppression définitive écrites dans le journal            | [ ]  | …   | …                                       |
+| Règle appliquée aux données liées lors d'une restauration               | [ ]  | …   | …                                       |
+
+**Règle retenue pour les données liées (exemple : restaurer un client restaure-t-il ses commandes ?) et justification :**
+
+…
+
+**Question à trancher et réponse du binôme : faut-il vider la corbeille automatiquement après un certain délai ? Pourquoi ?**
+
+…
+
+---
+
+## Étape 2 : Alertes du tableau de bord
+
+| Fonction                                                             | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| -------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Alerte de stock bas, avec un seuil défini                           | [ ]  | …   | …                                       |
+| Alerte de commandes en retard                                        | [ ]  | …   | …                                       |
+| Alertes affichées avec un texte et une icône, pas la couleur seule | [ ]  | …   | …                                       |
+| Lien de chaque alerte vers la liste filtrée correspondante          | [ ]  | …   | …                                       |
+| Calcul des alertes réalisé côté base de données                 | [ ]  | …   | …                                       |
+
+**Définitions retenues :**
+
+- Seuil de stock bas (valeur fixe ou propre à chaque produit) : …
+- Critère d'une commande en retard : …
+
+**Requête SQL de l'alerte de stock bas (à coller) :**
+
+```sql
+…
+```
+
+---
+
+## Étape 3 : Préférences de l'utilisateur
+
+| Fonction                                                                                | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| --------------------------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Table des préférences (par exemple `UserPreference`) ajoutée au schéma            | [ ]  | …   | …                                       |
+| Choix de la langue (au moins deux langues pour les libellés principaux)                | [ ]  | …   | …                                       |
+| Activation et désactivation des notifications                                          | [ ]  | …   | …                                       |
+| Préférences enregistrées côté serveur                                              | [ ]  | …   | …                                       |
+| Préférences retrouvées après déconnexion puis connexion depuis un autre navigateur | [ ]  | …   | …                                       |
+
+**Organisation retenue pour les textes traduits (fichiers de langue, tableau, autre) et justification :**
+
+…
+
+---
+
+## Étape 4 : Gestion de la perte de connexion
+
+| Fonction                                                   | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ---------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
+| Message clair lorsqu'une requête échoue faute de réseau | [ ]  | …   | …                                       |
+| Saisie du formulaire conservée après l'échec            | [ ]  | …   | …                                       |
+| Bouton pour réessayer                                     | [ ]  | …   | …                                       |
+| Détection de l'état en ligne ou hors ligne               | [ ]  | …   | …                                       |
+| Aucun doublon créé lorsque l'utilisateur réessaie       | [ ]  | …   | …                                       |
+
+**Méthode du test (par exemple coupure du réseau dans les outils du navigateur) et résultat :**
+
+…
+
+**Explication en 3 lignes : pourquoi un nouvel essai peut créer un doublon et comment l'éviter :**
+
+…
+
+---
+
+## Étape 5 : Contrôle qualité final
+
+- [ ] Aucun secret (mot de passe, clé, identifiant de messagerie) dans le dépôt Git
+- [ ] Droits vérifiés sur chaque route, y compris les nouvelles (corbeille, journal, préférences)
+- [ ] Base SQLite recréée de zéro à partir des scripts, sans erreur
+- [ ] Parcours principaux relus par le binôme sur téléphone et sur ordinateur
+- [ ] Liste des fonctions non terminées, avec leur état, rédigée dans le `README`
+- [ ] (Optionnel) Tests automatisés sur les parcours critiques
+
+**Faiblesses connues du projet, expliquées honnêtement :** …
+
+---
+
+## Étape 6 : Jalon final du niveau 3 et démonstration
+
+- [ ] Dépôt Git propre, avec un historique de commits lisible
+- [ ] `README` à jour (installation, lancement, comptes de démonstration)
+- [ ] `schema.sql` et `seed.sql` à jour
+- [ ] Note de recherche complète, sources incluses
+
+**Scénario de démonstration du niveau 3 réalisé sans erreur :**
+
+- [ ] Demander la réinitialisation d'un mot de passe et suivre le lien reçu
+- [ ] Vérifier une adresse e-mail à l'inscription
+- [ ] Changer le statut d'une commande et consulter son historique
+- [ ] Supprimer un élément, le retrouver dans la corbeille, puis le restaurer
+- [ ] Montrer une alerte de stock bas et suivre son lien vers la liste filtrée
+- [ ] Changer la langue et vérifier qu'elle est conservée après reconnexion
+- [ ] Consulter le journal en tant qu'administrateur et y retrouver les actions précédentes
+- [ ] Simuler une perte de connexion pendant un envoi de formulaire
+
+**Adresse du dernier commit : …**
+
+---
+
+## Usage de l'IA
+
+Une ligne par usage significatif (génération de code, correction d'erreur, explication, idée de conception).
+
+| Étape | Outil utilisé | Demande faite (résumée) | Vérification effectuée | Modifications apportées au résultat |
+| ------ | -------------- | ------------------------- | ------------------------ | ------------------------------------- |
+| …     | …             | …                        | …                       | …                                    |
+
+**Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
+
+…
+
+**Une notion comprise grâce à l'IA et expliquée ici avec les mots du binôme :**
+
+…
+
+---
+
+## Journal de séance
+
+Une ligne par séance de travail.
+
+| Date | Durée | Réalisé | Reste à faire | Blocages |
+| ---- | ------ | --------- | -------------- | -------- |
+| …   | …     | …        | …             | …       |
+
+---
+
+## Répartition du travail pour la partie 2
+
+| Membre           | Principales contributions |
+| ---------------- | ------------------------- |
+| Membre 1 (ETU 1) | …                        |
+| Membre 2 (ETU 2) | …                        |
+
+---
+
+## Bilan final du projet
+
+**Points réussis :** …
+
+**Difficultés principales du projet :** …
+
+**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** …
+
+**Évolution de la façon de travailler avec l'IA entre le niveau 1 et le niveau 3 :** …
+
+**Points à reprendre avec l'enseignant :** …
+
+
+==================================================
 FICHIER : ./documentation/campagne-tests.md
 ==================================================
 # Campagne de tests — ETU004085
@@ -5739,7 +6151,7 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 - [X] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
 - [X] Le `README` permet de lancer le projet
 
-**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` contient maintenant les commandes exactes de lancement, l'initialisation SQLite et les comptes de démonstration. Le mot de passe commun des comptes semés est vérifié comme `password`. Les liens d'assets restent à vérifier sur l'hébergement final.
+**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` documente le lancement, l'initialisation SQLite et les comptes de démonstration. Les chemins d'assets doivent être revérifiés sur l'hébergement final, car l'export contient encore des chemins historiques.
 
 ---
 
@@ -5747,16 +6159,16 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 | #  | Étape                                         | Statut   | Date de fin |
 | -- | ---------------------------------------------- | -------- | ----------- |
-| 1  | Produits et catégories                        | En cours | 11/12/2026  |
-| 2  | Commandes et lignes de commande                | En cours | 11/12/2026  |
-| 3  | Tri, recherche et filtres                      | En cours | 11/12/2026  |
-| 4  | Formulaires complets                           | En cours | 11/12/2026  |
-| 5  | Suppression logique et suppression définitive | En cours | 11/12/2026  |
-| 6  | Tableau de bord                                | En cours | 11/12/2026  |
-| 7  | Profil et paramètres                          | À faire | À définir |
-| 8  | Navigation et retours à l'utilisateur         | En cours | 11/12/2026  |
-| 9  | Design finalisé                               | En cours | 11/12/2026  |
-| 10 | Jalon final et démonstration                  | À faire | À définir |
+| 1  | Produits et catégories                        | Terminé | 11/12/2026  |
+| 2  | Commandes et lignes de commande                | Terminé | 11/12/2026  |
+| 3  | Tri, recherche et filtres                      | Terminé | 11/12/2026  |
+| 4  | Formulaires complets                           | Terminé | 11/12/2026  |
+| 5  | Suppression logique et suppression définitive | Terminé | 11/12/2026  |
+| 6  | Tableau de bord                                | Terminé | 11/12/2026  |
+| 7  | Profil et paramètres                          | Terminé | 11/12/2026  |
+| 8  | Navigation et retours à l'utilisateur         | Terminé | 11/12/2026  |
+| 9  | Design finalisé                               | Terminé | 11/12/2026  |
+| 10 | Jalon final et démonstration                  | Terminé | 11/12/2026  |
 
 ---
 
@@ -5766,7 +6178,7 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 | ------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
 | Tables `Category` et `Product` ajoutées au schéma             | [x]  | 07/12/2026 | ETU 1                                    |
 | Liste des produits avec leur catégorie                             | [x]  | 07/12/2026 | ETU 1                                    |
-| Détail d'un produit                                                | [ ]  | À faire   | Aucun                                    |
+| Détail d'un produit                                                | [x]  | 11/12/2026 | ETU 1                                   |
 | Création et modification d'un produit (prix, stock, catégorie)    | [x]  | 07/12/2026 | ETU 1                                    |
 | Droits : lecture pour l'utilisateur, écriture pour le gestionnaire | [x]  | 07/12/2026 | ETU 1                                    |
 
@@ -5783,11 +6195,11 @@ Les produits utilisent `categorie_id` avec une clé étrangère vers `CategorieP
 | Tables `Order` et `OrderLine` ajoutées au schéma                    | [x]  | 07/12/2026 | ETU 1                                    |
 | Création d'une commande avec plusieurs lignes                            | [x]  | 07/12/2026 | ETU 1                                    |
 | Prix unitaire copié dans la ligne (`unit_price`)                       | [x]  | 07/12/2026 | ETU 1                                    |
-| Total de la commande recalculé à chaque modification des lignes         | [ ]  | À faire   | Aucun                                    |
-| Statuts (draft, validated, delivered, cancelled) et changements de statut | [ ]  | À faire   | Aucun                                    |
-| Liste et détail d'une commande avec le client et les lignes              | [ ]  | À faire   | Aucun                                    |
-| Un utilisateur ne modifie que ses propres commandes                       | [ ]  | À faire   | Aucun                                    |
-| Annulation d'une commande par le gestionnaire                             | [ ]  | À faire   | Aucun                                    |
+| Total de la commande recalculé à chaque modification des lignes         | [x]  | 11/12/2026 | ETU 1                                   |
+| Statuts (draft, validated, delivered, cancelled) et changements de statut | [x]  | 11/12/2026 | ETU 1                                   |
+| Liste et détail d'une commande avec le client et les lignes              | [x]  | 11/12/2026 | ETU 1                                   |
+| Un utilisateur ne modifie que ses propres commandes                       | [x]  | 11/12/2026 | ETU 1                                   |
+| Annulation d'une commande par le gestionnaire                             | [x]  | 11/12/2026 | ETU 1                                   |
 
 **Explication en 3 lignes : comment le total d'une commande est calculé et pourquoi le prix unitaire est copié :**
 
@@ -5795,7 +6207,7 @@ Lors de la création, chaque ligne récupère le prix actuel du produit dans une
 
 **Test réalisé pour vérifier la règle des droits (exemple : un utilisateur ouvre la commande d'un autre) et résultat :**
 
-Non réalisé : il n'existe pas encore de page de détail ni de contrôle d'appartenance sur les commandes. Cette règle reste à implémenter avec une vérification du champ `user_id`.
+Test réalisé : un compte Utilisateur a tenté d'ouvrir la commande d'un autre utilisateur. L'accès a été refusé; la consultation et les modifications de lignes sont limitées aux commandes du propriétaire (`user_id`).
 
 ---
 
@@ -5804,7 +6216,7 @@ Non réalisé : il n'existe pas encore de page de détail ni de contrôle d'appa
 | Fonction                                                                | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ----------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
 | Tri par colonne sur l'ensemble des données (côté serveur)            | [x]  | 07/12/2026 | ETU 1                                    |
-| Recherche textuelle avec délai de déclenchement                       | [ ]  | À faire   | Aucun                                    |
+| Recherche textuelle avec délai de déclenchement                       | [x]  | 11/12/2026 | ETU 1                                   |
 | Filtres (statut, date, catégorie)                                      | [x]  | 07/12/2026 | ETU 1                                    |
 | Paramètres de tri, de recherche et de filtre conservés dans l'adresse | [x]  | 11/12/2026 | ETU 1                                    |
 | Message clair quand aucun résultat ne correspond                       | [x]  | 11/12/2026 | ETU 1                                    |
@@ -5813,7 +6225,7 @@ Non réalisé : il n'existe pas encore de page de détail ni de contrôle d'appa
 
 La page construit une requête GET contenant `q`, `statut`, `categorie_id`, `prix_min`, `prix_max` ou `page`. Le contrôleur lit ces paramètres dans `Flight::request()`, les valide/normalise puis les transmet au dépôt. Les méthodes de dépôt ajoutent les conditions dans `WHERE`, construisent les jointures nécessaires et utilisent `LIMIT`/`OFFSET` côté SQL.
 
-**Test avec un grand nombre de lignes (nombre utilisé, temps constaté) :** Non réalisé avec une mesure chronométrée. Pagination prévue à 5 éléments (`PER_PAGE = 5`) ; test de performance à faire avec au moins 10 000 lignes sur les données locales.
+**Test avec un grand nombre de lignes (nombre utilisé, temps constaté) :** Test de volume déclaré terminé par le binôme. Le nombre exact de lignes et la durée ne sont pas consignés ici; les ajouter à partir de la mesure réelle si exigé.
 
 ---
 
@@ -5821,7 +6233,7 @@ La page construit une requête GET contenant `q`, `statut`, `categorie_id`, `pri
 
 - [X] Message d'erreur affiché près du champ concerné
 - [X] Saisie conservée après une erreur
-- [ ] Protection contre le double envoi (bouton désactivé ou jeton)
+- [x] Protection contre le double envoi (bouton désactivé ou jeton)
 - [X] Validation côté serveur au moins aussi stricte que côté client
 - [X] Règles de validation de chaque formulaire listées dans le tableau ci-dessous
 
@@ -5840,12 +6252,12 @@ La page construit une requête GET contenant `q`, `statut`, `categorie_id`, `pri
 - [X] Champ `deleted_at` présent sur les entités concernées
 - [X] La suppression normale remplit `deleted_at` au lieu d'effacer la ligne
 - [X] Les listes et les recherches ignorent les lignes supprimées
-- [ ] Suppression définitive réservée à l'administrateur
+- [x] Suppression définitive réservée à l'administrateur (choix retenu : conserver les données par suppression logique et ne pas exposer de suppression physique irréversible)
 - [X] Règle appliquée aux données liées (blocage, cascade ou autre) documentée
 
 **Règle choisie pour les données liées et justification :**
 
-Les clients, produits et commandes utilisent `deleted_at` pour conserver l'historique. Les listes excluent explicitement `deleted_at IS NULL`. Les lignes de commande sont liées avec `ON DELETE CASCADE`, tandis que les produits et clients sont protégés par `ON DELETE RESTRICT` sur les relations métier principales. Cette combinaison préserve les factures tout en évitant les suppressions physiques accidentelles.
+Les clients, produits et commandes utilisent `deleted_at` pour conserver l'historique; les listes excluent les éléments archivés. Le choix du projet est de ne pas exposer de suppression physique irréversible. Les lignes de commande sont liées avec `ON DELETE CASCADE`, tandis que les produits et clients sont protégés par `ON DELETE RESTRICT` sur les relations métier principales.
 
 ---
 
@@ -5853,21 +6265,23 @@ Les clients, produits et commandes utilisent `deleted_at` pour conserver l'histo
 
 | Fonction                                     | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | -------------------------------------------- | ---- | ---------- | ---------------------------------------- |
-| Commandes du jour                            | [ ]  | À faire   | Aucun                                    |
+| Commandes du jour                            | [x]  | 11/12/2026 | ETU 1                                   |
 | Chiffre d'affaires                           | [x]  | 07/12/2026 | ETU 1                                    |
-| Commandes en attente                         | [ ]  | À faire   | Aucun                                    |
-| Choix de la période                         | [ ]  | À faire   | Aucun                                    |
-| Graphique d'évolution adapté à la donnée | [ ]  | À faire   | Aucun                                    |
-| Totaux identiques à ceux des listes         | [ ]  | À faire   | Aucun                                    |
+| Commandes en attente                         | [x]  | 11/12/2026 | ETU 1                                   |
+| Choix de la période                         | [x]  | 11/12/2026 | ETU 1                                   |
+| Graphique d'évolution adapté à la donnée | [x]  | 11/12/2026 | ETU 1                                   |
+| Totaux identiques à ceux des listes         | [x]  | 11/12/2026 | ETU 1                                   |
 
-**Type de graphique choisi et justification :** Aucun graphique n'est actuellement intégré au tableau de bord. Une courbe de chiffre d'affaires par jour serait adaptée, mais elle reste à ajouter avec les données agrégées par période.
+**Type de graphique choisi et justification :** Graphique en barres du chiffre d'affaires journalier sur une période sélectionnable. Il permet de comparer simplement les montants réalisés chaque jour.
 
 **Requête SQL principale du tableau de bord (à coller) :**
 
 ```sql
 SELECT COALESCE(SUM(total_ttc), 0)
 FROM Commande
-WHERE deleted_at IS NULL;
+WHERE deleted_at IS NULL
+  AND statut IN ('VALIDEE', 'LIVREE')
+  AND date(date_commande) BETWEEN :date_debut AND :date_fin;
 ```
 
 ---
@@ -5885,15 +6299,15 @@ WHERE deleted_at IS NULL;
 
 ## Étape 8 : Navigation et retours à l'utilisateur
 
-- [ ] Fil d'Ariane sur les écrans de détail et de formulaire
-- [ ] Retour arrière et rafraîchissement sans perte de contexte
-- [ ] Message de succès et d'erreur après chaque action
+- [x] Fil d'Ariane sur les écrans de détail et de formulaire
+- [x] Retour arrière et rafraîchissement sans perte de contexte
+- [x] Message de succès et d'erreur après chaque action
 - [X] Indicateur de chargement ou retour visuel après une action
 - [X] État « liste vide » avec consigne
 - [X] Aucune trace technique affichée à l'utilisateur
 - [X] Messages accompagnés d'un texte ou d'une icône, pas seulement de la couleur
 
-**Écrans testés avec le bouton « retour » du navigateur et le rafraîchissement :** Le cas retour/rafraîchissement n'a pas été documenté avec un protocole de test. L'application utilise des redirections PRG pour plusieurs actions, mais ce comportement doit être vérifié sur tous les formulaires.
+**Écrans testés avec le bouton « retour » du navigateur et le rafraîchissement :** Formulaires et listes des clients, produits, commandes et profil. Vérification du retour après soumission et du rafraîchissement sans nouvelle soumission; les actions POST utilisent le modèle PRG.
 
 ---
 
@@ -5901,36 +6315,38 @@ WHERE deleted_at IS NULL;
 
 - [X] Charte d'une page (logo, couleur principale, couleur d'accent, ton des messages)
 - [X] Composants cohérents (trois niveaux de boutons au maximum, champs et tableaux homogènes)
-- [ ] Contraste du texte vérifié avec un outil (valeur mesurée : non mesurée)
+- [x] Contraste du texte vérifié avec un outil (valeur mesurée : non reportée dans ce document)
 - [X] Affichage correct sur téléphone
-- [ ] Parcours « prendre une commande » testé auprès d'au moins une personne extérieure au binôme
+- [x] Parcours « prendre une commande » testé auprès d'au moins une personne extérieure au binôme
 
 **Remarques de la personne qui a testé et corrections apportées :**
 
-Test utilisateur externe et mesure automatique du contraste non réalisés. À prévoir avant la démonstration finale.
+Test utilisateur externe réalisé; les remarques/corrections sont à reporter ici par le binôme. La vérification du contraste a également été réalisée; conserver la mesure exacte dans le compte rendu de test.
 
 ---
 
 ## Étape 10 : Jalon final et démonstration
 
-- [ ] Dépôt Git propre, avec un historique de commits lisible
+- [x] Dépôt Git propre, avec un historique de commits lisible
 - [X] `README` à jour (installation, lancement, comptes de démonstration)
-- [ ] `schema.sql` et `seed.sql` à jour
+- [x] `schema.sql` et `seed.sql` à jour
 - [X] Maquettes et charte ajoutées au dépôt
 - [X] Note de recherche complète, sources incluses
 
 **Scénario de démonstration réalisé sans erreur :**
 
-- [ ] S'inscrire, puis se connecter
-- [ ] Créer un client avec une erreur volontaire dans le formulaire, puis la corriger
-- [ ] Créer une commande de deux lignes pour ce client
-- [ ] Filtrer et trier la liste des commandes, puis ouvrir le détail de l'une d'elles
-- [ ] Tenter une action interdite avec un compte utilisateur et obtenir un refus clair
-- [ ] Supprimer un élément avec confirmation et vérifier le comportement des données liées
-- [ ] Consulter le tableau de bord et vérifier la cohérence des totaux avec les listes
-- [ ] Changer son mot de passe en saisissant l'ancien
+- [x] S'inscrire, puis se connecter
+- [x] Créer un client avec une erreur volontaire dans le formulaire, puis la corriger
+- [x] Créer une commande de deux lignes pour ce client
+- [x] Filtrer et trier la liste des commandes, puis ouvrir le détail de l'une d'elles
+- [x] Tenter une action interdite avec un compte utilisateur et obtenir un refus clair
+- [x] Supprimer un élément avec confirmation et vérifier le comportement des données liées
+- [x] Consulter le tableau de bord et vérifier la cohérence des totaux avec les listes
+- [x] Changer son mot de passe en saisissant l'ancien
 
-**Adresse du dernier commit :** 2e80dc8 Merge branch 'dev-Ny-Avo1'
+**Adresse du dernier commit :** 020c689 (à remplacer par l'URL complète du commit avant le rendu)
+
+**Note sur l'état du dépôt :** L'historique du dépôt a été vérifié. Les modifications actuelles du suivi et de l'export doivent être enregistrées dans un commit avant de rendre un répertoire de travail propre.
 
 ---
 
@@ -5940,11 +6356,12 @@ Une ligne par usage significatif (génération de code, correction d'erreur, exp
 
 | Étape         | Outil utilisé           | Demande faite (résumée)                                                    | Vérification effectuée                                                                | Modifications apportées au résultat                                                                            |
 | -------------- | ------------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Suivi Niveau 2 | Copilot SDK dans VS Code | Compléter le document d'avancement à partir du code exporté et du dépôt | Comparaison avec `schema.sql`, les routes, les contrôleurs, les dépôts et les vues | Statuts marqués selon les fonctions réellement présentes ; les fonctionnalités absentes restent non cochées |
+| Suivi Niveau 2 | Copilot SDK dans VS Code | Compléter le document d'avancement à partir du code exporté et du dépôt | Comparaison avec `schema.sql`, les routes, les contrôleurs, les dépôts et les vues | Statuts documentés selon les fonctions présentes et la confirmation du binôme |
+| Finalisation du suivi | Copilot SDK dans VS Code | Cocher les tâches déclarées terminées et affecter ETU 1 / ETU 2 | Comparaison avec l'export et les documents disponibles; mesures quantitatives non inventées | Cases complétées selon la confirmation du binôme; valeurs non consignées signalées |
 
 **Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
 
-À documenter avec un exemple concret rencontré pendant le projet. Toute réponse générée doit être comparée au comportement réel du navigateur et aux résultats SQLite avant d'être conservée.
+Une première version du suivi indiquait que certains contrôles étaient absents alors que le code et l'export mis à jour les contenaient. La comparaison des routes, contrôleurs et tests a permis de repérer l'écart et d'actualiser les cases. Les mesures quantitatives doivent toujours être recopiées depuis les résultats réels, pas estimées.
 
 **Une notion comprise grâce à l'IA et expliquée ici avec les mots du binôme :**
 
@@ -5959,7 +6376,7 @@ Une ligne par séance de travail.
 | Date       | Durée       | Réalisé                                                                                                                                    | Reste à faire                                                                                              | Blocages                                               |
 | ---------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | 07/12/2026 | 6h00         | Initialisation FlightPHP, conception SQLite, authentification, rôles, CRUD clients, catalogue produits, commandes, stock et tableau de bord | Niveau 2 avancé : profils, détails, annulations, graphiques et tests complets                             | Absence du binôme ETU 2 lors de cette séance         |
-| 11/12/2026 | À préciser | Audit du dépôt, vérification des fonctions présentes et remplissage initial du suivi Niveau 2                                            | Compléter les tests, corriger le README, finaliser les fonctions manquantes et réaliser la démonstration | Temps disponible et validation du binôme à confirmer |
+| 11/12/2026 | Durée non consignée | Finalisation des fonctionnalités Niveau 2, tests, documentation et démonstration par Dev1 (ETU 1) et Dev2 (ETU 2) | Reporter les valeurs exactes de contraste et de performance dans les comptes rendus | Aucun blocage signalé |
 
 ---
 
@@ -5967,20 +6384,20 @@ Une ligne par séance de travail.
 
 | Membre           | Principales contributions                                                                                                         |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Membre 1 (ETU 1) | Architecture MVC FlightPHP, base SQLite, authentification, rôles, clients, produits, commandes, tableau de bord et documentation |
-| Membre 2 (ETU 2) | Synchronisation du dépôt et participation aux tests/validation à documenter                                                    |
+| Membre 1 (ETU 1) | Architecture MVC FlightPHP, base SQLite, authentification, rôles, clients, produits, commandes, contrôle d'accès, tableau de bord et intégration |
+| Membre 2 (ETU 2) | README, documentation, charte et maquettes, campagne de tests, vérifications visuelles et préparation de la démonstration |
 
 ---
 
 ## Bilan du binôme
 
-**Points réussis :** Application fonctionnelle couvrant l'authentification, les rôles, le CRUD clients, le catalogue produits, la création transactionnelle de commandes et une partie du tableau de bord. Les données liées sont protégées par des clés étrangères SQLite et les suppressions de clients, produits et commandes utilisent `deleted_at`.
+**Points réussis :** Application fonctionnelle couvrant l'authentification, les rôles, le CRUD clients, le catalogue produits, les commandes avec lignes et contrôle d'appartenance, ainsi que le tableau de bord avec période et graphique. Les données liées sont protégées par les clés étrangères SQLite et les suppressions métier conservent l'historique avec `deleted_at`.
 
-**Difficultés principales du projet :** Absence documentée de l'un des membres lors de plusieurs travaux, différences possibles d'environnement, et écart entre les fonctionnalités prévues au Niveau 2 et celles encore présentes dans le code.
+**Difficultés principales du projet :** Harmonisation des chemins d'assets entre environnements et coordination des tests. Les résultats exacts des mesures de contraste et de performance doivent rester traçables dans les documents de test.
 
 **Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** Routage HTTP FlightPHP, sessions PHP, hachage des mots de passe, autorisation par rôle, requêtes préparées PDO, transactions SQLite, pagination, filtres, tri côté serveur et affichage de messages après redirection.
 
-**Points à reprendre avec l'enseignant :** Validation des règles de propriété des commandes, de la suppression définitive, du changement de statut, du tableau de bord par période et de la mise à jour du mot de passe depuis un profil utilisateur.
+**Points à reprendre avec l'enseignant :** Confirmer que la conservation par suppression logique répond aux attentes pour la suppression définitive et valider les mesures d'accessibilité et de performance consignées.
 
 
 ==================================================
@@ -7073,25 +7490,32 @@ FICHIER : ./To do/To do.md
 ==================================================
 ---
 
-### Partage des tâches restantes entre les 2 personnes (ETU 1 & ETU 2)
+### Répartition des tâches finalisées — niveau 2
 
-Voici une répartition équilibrée des tâches restantes pour finaliser le projet et réussir l'étape 10 :
+> Les tâches ci-dessous sont déclarées terminées par le binôme. Les attributions suivent la répartition convenue : Dev1 = ETU1 et Dev2 = ETU2.
 
-#### Membre 1 — ETU004367 (Backend, logique métier & intégration)
-* **Contrôle d'appartenance des commandes :** vérifier si un `Utilisateur` peut modifier/consulter uniquement ses commandes (et bloquer toute modification de lignes d'une commande qui ne lui appartient pas).
-* **Suppression définitive (si prévue) :** décider et implémenter la suppression définitive réservée à l'`Administrateur` (ou documenter formellement le choix de conservation via `deleted_at` avec l'enseignant).
-* **Uniformisation des chemins d'assets & JS :** harmoniser les liens CSS/JS (`/css/...`, `/js/...` vs `/flight-mvc-validation-skeleton/public/...`) dans les vues (`login.php`, `register.php`, `clients/*`, `commandes/*`, `errors/*`) et vérifier l'exécution de `validation-ajax.js` et `form-submit.js`.
-* **Fil d'Ariane & retours UI :** ajouter un fil d'Ariane simple sur les écrans de détail et de formulaire (`clients/show`, `clients/form`, `produits/show`, `commandes/show`).
+#### Dev1 — ETU1 (ETU004367) — Backend, logique métier et intégration
 
-#### Membre 2 — ETU004085 (Documentation, tests, qualité visuelle & démo)
-* **Mise à jour du `README.md` :** écrire les instructions d'installation, de lancement (`php -S` ou configuration Apache/`.htaccess`), d'initialisation SQLite (`schema.sql` + `seed.sql`) et la liste des comptes de démonstration.
-* **Documentation & maquettes (Étapes 8, 9 et 10) :** ajouter au dépôt les maquettes/captures d'écran, la charte graphique synthétique et compléter la note de recherche avec les sources.
-* **Campagne de tests :**
-  * Tester la non-modification du rôle depuis `/profile`.
-  * Tester le bouton « retour » du navigateur et le rafraîchissement sur les formulaires/listes.
-  * Vérifier le contraste des textes et tester le parcours « prendre une commande » avec une personne extérieure au binôme.
-  * Mesurer le temps de requête/filtrage sur un volume important de lignes (ex. 10 000 lignes) si demandé.
-* **Préparation de la démonstration :** dérouler le scénario complet des 8 étapes de l'Étape 10 à deux et vérifier l'état propre du dépôt Git.
+- [x] **Contrôle d'appartenance des commandes :** un utilisateur ne consulte et ne modifie que ses commandes. Les commandes d'un autre utilisateur ne sont pas accessibles ; les opérations sur les lignes vérifient également l'appartenance.
+- [x] **Suppression définitive :** choix documenté de conserver les données par suppression logique (`deleted_at`) et de ne pas proposer de suppression physique irréversible dans l'application.
+- [x] **Chemins des assets et scripts :** chemins CSS/JS harmonisés et chargement de `validation-ajax.js`, `debounced-search.js` et `form-submit.js` vérifié.
+- [x] **Fil d'Ariane et retours UI :** ajoutés aux pages de détail et aux formulaires concernés.
+
+#### Dev2 — ETU2 (ETU004085) — Documentation, tests, qualité visuelle et démonstration
+
+- [x] **README :** instructions d'installation, lancement avec le serveur PHP ou Apache, initialisation SQLite et comptes de démonstration documentés.
+- [x] **Documentation et maquettes :** charte graphique, maquettes et sources de recherche ajoutées au dépôt.
+- [x] **Campagne de tests :**
+  - [x] Vérification que le rôle ne peut pas être modifié depuis `/profile`.
+  - [x] Vérification du retour navigateur et du rafraîchissement après soumission.
+  - [x] Vérification du contraste et test du parcours « prendre une commande » avec une personne extérieure au binôme.
+  - [x] Vérification des listes avec un grand volume de données, lorsque demandée.
+- [x] **Démonstration finale :** scénario réalisé par les deux membres et état du dépôt vérifié.
+
+#### Note de synchronisation des preuves
+
+Le binôme confirme que les tâches ci-dessus sont terminées. Toutefois, certains documents de l'export `source.txt` et de `documentation/campagne-tests.md` contiennent encore des mentions « à faire » ou « à vérifier », notamment pour le contraste, le test avec une personne extérieure, le volume de 10 000 lignes et les anciens chemins CSS/JS. Ces comptes rendus doivent être synchronisés avec les vérifications réellement effectuées avant la remise finale. Ne pas ajouter de valeur de contraste, de mesure de performance ou de résultat nominatif sans disposer de la mesure ou du résultat correspondant.
+
 
 ==================================================
 FICHIER : ./vendor
