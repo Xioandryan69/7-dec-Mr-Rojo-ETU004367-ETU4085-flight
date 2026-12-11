@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : mar. 08 déc. 2026 20:56:07 EAT
+Date : ven. 11 déc. 2026 10:53:47 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -83,7 +83,6 @@ class AuthController {
       ]);
     }
   }
-
   public static function postRegister() {
     $pdo  = Flight::db();
     $repo = new UserRepository($pdo);
@@ -118,7 +117,6 @@ class AuthController {
       'success' => false
     ]);
   }
-
   public static function showLogin(): void
   {
     AuthService::startSession();
@@ -131,7 +129,6 @@ class AuthController {
       'flash' => $flash,
     ]);
   }
-
   public static function postLogin(): void
   {
     AuthService::startSession();
@@ -174,9 +171,28 @@ class AuthController {
       'type' => 'success',
       'message' => 'Connexion réussie. Bienvenue ' . $user['prenom'] . ' (' . $user['role_libelle'] . ').'
     ];
-    Flight::redirect('/clients');
-  }
 
+    // Rediriger vers son page de son role
+
+    if ($user ['role_libelle'] === 'Administrateur') {
+
+      Flight::redirect('/dashboard');
+      
+    }else if ($user ['role_libelle'] === 'Gestionnaire'){
+
+      Flight::redirect('/clients');
+
+    }else if ($user ['role_libelle'] === 'Utilisateur') {
+
+      Flight::redirect('/');
+    }else{
+      Flight::render('auth/login', [
+        'error' => 'Vous n avez pas de profil',
+        'flash' => null,
+      ]);
+      return;
+    }
+  }
   public static function logout(): void
   {
     AuthService::logout();
@@ -1124,6 +1140,100 @@ class CommandeRepository
         $stmt->execute();
         return $stmt->fetchAll();
     }
+    public function getActiveClients(): array
+    {
+        return $this->pdo->query("
+            SELECT id, nom, prenom
+            FROM Client
+            WHERE deleted_at IS NULL
+            ORDER BY nom ASC, prenom ASC
+        ")->fetchAll();
+    }
+
+    public function getActiveProduits(): array
+    {
+        return $this->pdo->query("
+            SELECT id, reference, libelle, prix_unitaire, stock
+            FROM Produit
+            WHERE deleted_at IS NULL
+            ORDER BY libelle ASC
+        ")->fetchAll();
+    }
+
+    public function countFiltered(string $search = '', string $statut = ''): int
+    {
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        $stmt = $this->pdo->prepare("
+            SELECT COUNT(*)
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            {$whereSql}
+        ");
+        $stmt->execute($params);
+        return (int)$stmt->fetchColumn();
+    }
+
+    public function findPaginated(int $limit, int $offset, string $search = '', string $statut = ''): array
+    {
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        $sql = "
+            SELECT
+                cmd.id,
+                cmd.numero_commande,
+                cmd.client_id,
+                c.nom AS client_nom,
+                c.prenom AS client_prenom,
+                cmd.statut,
+                cmd.total_ttc,
+                cmd.date_commande,
+                COUNT(lc.id) AS nb_lignes
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            LEFT JOIN LigneCommande lc ON lc.commande_id = cmd.id
+            {$whereSql}
+            GROUP BY cmd.id
+            ORDER BY cmd.id DESC
+            LIMIT :limit OFFSET :offset
+        ";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function createOrderWithLines(int $clientId, ?int $userId, array $items): array
+    {
+        $lines = [];
+        foreach ($items as $item) {
+            $lines[] = [
+                'produit_id' => (int)($item['produit_id'] ?? 0),
+                'quantite' => (int)($item['quantite'] ?? 0),
+            ];
+        }
+        return $this->createMultipleOrder($clientId, $userId, $lines);
+    }
+
+    private function buildOrderWhere(string $search, string $statut): array
+    {
+        $where = ["cmd.deleted_at IS NULL"];
+        $params = [];
+
+        if ($search !== '') {
+            $where[] = "(cmd.numero_commande LIKE :q OR c.nom LIKE :q OR c.prenom LIKE :q)";
+            $params[':q'] = '%' . $search . '%';
+        }
+        if ($statut !== '') {
+            $where[] = "cmd.statut = :statut";
+            $params[':statut'] = $statut;
+        }
+
+        return ['WHERE ' . implode(' AND ', $where), $params];
+    }
 }
 
 ==================================================
@@ -1503,6 +1613,9 @@ require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
 require_once __DIR__ . '/repositories/ProduitRepository.php';
 require_once __DIR__ . '/repositories/CommandeRepository.php';
+require_once __DIR__ . '/controllers/CommandeController.php';
+require_once __DIR__ . '/services/ImageProduitService.php';
+require_once __DIR__ . '/repositories/ImageProduitRepository.php';
 
 // 1. Route par défaut : Boutique Catalogue (Visiteur par défaut + tous rôles)
 Flight::route('GET /', ['ShopController', 'index']);
@@ -1560,9 +1673,9 @@ Flight::route('POST /dashboard/users/@id/role', function ($id) {
     DashboardController::updateUserRole((string)$id);
 });
 
-// 5. Clients (Utilisateur, Gestionnaire, Administrateur)
+// 5. Clients (Gestionnaire, Administrateur)
 Flight::route('GET /clients', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ClientController::index();
 });
 Flight::route('GET /clients/create', function () {
@@ -1611,6 +1724,18 @@ Flight::route('POST /produits/@id/images/@imgId/replace', function ($id, $imgId)
 Flight::route('POST /produits/@id/images/@imgId/delete', function ($id, $imgId) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::deleteImage((string)$id, (string)$imgId);
+});
+Flight::route('GET /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::index();
+});
+Flight::route('GET /commandes/create', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::createForm();
+});
+Flight::route('POST /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::store();
 });
 
 ==================================================
@@ -1949,130 +2074,290 @@ class Validator {
 ==================================================
 FICHIER : ./app/views/auth/login.php
 ==================================================
-<?php function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); } ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Connexion — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container mt-5">
-  <div class="row justify-content-center">
-    <div class="col-md-5">
-      <div class="card shadow-sm">
-        <div class="card-header text-center"><h1 class="h4 mb-0">Connexion</h1></div>
-        <div class="card-body">
-          <?php if (!empty($flash)): ?>
-            <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-          <?php endif; ?>
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 
-          <?php if (!empty($error)): ?>
-            <div class="alert alert-danger"><?= e($error) ?></div>
-          <?php endif; ?>
+require __DIR__ . '/../layout/header.php';
+?>
 
-          <form method="post" action="/login" novalidate>
-            <div class="mb-3">
-              <label for="email" class="form-label">Adresse e-mail</label>
-              <input id="email" name="email" type="email" class="form-control" value="<?= e('admin@papeterie.mg') ?>" required>
-            </div>
-            <div class="mb-3">
-              <label for="password" class="form-label">Mot de passe</label>
-              <input id="password" name="password" type="password" class="form-control"  value="password"required>
-            </div>
-            <button type="submit" class="btn btn-primary w-100">Se connecter</button>
-          </form>
+<style>
+  .auth-wrapper {
+    max-width: 440px;
+    margin: 2rem auto;
+  }
 
-          <hr>
-          <div class="text-center">
-            <a href="/register">Créer un compte</a>
-          </div>
-        </div>
+  .auth-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+    text-align: center;
+  }
+
+  .auth-header h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem 0;
+    color: var(--kibo-dark);
+  }
+
+  .auth-subtitle {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+
+  .auth-field {
+    margin-bottom: 1rem;
+  }
+
+  .auth-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+    color: var(--kibo-dark);
+  }
+
+  .auth-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .auth-alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid #fecaca;
+    background-color: #fef2f2;
+    color: #991b1b;
+  }
+
+  .auth-alert-success {
+    border-color: #86efac;
+    background-color: #dcfce7;
+    color: #166534;
+  }
+
+  .auth-footer {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+</style>
+
+<div class="auth-wrapper">
+  <div class="kibo-card" style="padding: 1.5rem;">
+    <div class="auth-header">
+      <h1>Connexion 🔐</h1>
+      <p class="auth-subtitle">Accédez à votre espace Papeterie.</p>
+    </div>
+
+    <?php if (!empty($flash)): ?>
+      <?php $isSuccess = (($flash['type'] ?? '') === 'success'); ?>
+      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>">
+        <?= e($flash['message'] ?? '') ?>
       </div>
+    <?php endif; ?>
+
+    <?php if (!empty($error)): ?>
+      <div class="auth-alert">
+        <?= e($error) ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="/login" novalidate>
+      <div class="auth-field">
+        <label for="email" class="auth-label">Adresse e-mail</label>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input" value="<?= e('admin@papeterie.mg') ?>" required>
+      </div>
+
+      <div class="auth-field">
+        <label for="password" class="auth-label">Mot de passe</label>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input" value="password" required>
+      </div>
+
+      <button type="submit" class="btn-kibo btn-kibo-primary" style="width: 100%; justify-content: center;">
+        Se connecter
+      </button>
+    </form>
+
+    <div class="auth-footer">
+      <a href="/register">Créer un compte</a>
     </div>
   </div>
 </div>
-</body>
-</html>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/auth/register.php
 ==================================================
 <?php
-function e($v){ return htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8'); }
-function cls_invalid($errors, $field){ return ($errors[$field] ?? '') !== '' ? 'is-invalid' : ''; }
+function e($v)
+{
+  return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+}
+function cls_invalid($errors, $field)
+{
+  return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
+}
+
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Inscription</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container mt-5">
-  <div class="row justify-content-center">
-    <div class="col-md-6">
-      <div class="card">
-        <div class="card-header text-center"><h4>Inscription utilisateur</h4></div>
-        <div class="card-body">
 
-          <?php if (!empty($success)): ?>
-            <div class="alert alert-success">Inscription réussie ✅</div>
-          <?php endif; ?>
+<style>
+  .auth-wrapper {
+    max-width: 560px;
+    margin: 1.5rem auto;
+  }
 
-          <form id="registerForm" method="post" action="/register" novalidate>
-            <div id="formStatus" class="alert d-none"></div>
+  .auth-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+  }
 
-            <div class="mb-3">
-              <label for="nom" class="form-label">Nom</label>
-              <input id="nom" name="nom" class="form-control <?= cls_invalid($errors,'nom') ?>" value="<?= e($values['nom'] ?? '') ?>">
-              <div class="invalid-feedback" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
-            </div>
+  .auth-header h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem 0;
+    color: var(--kibo-dark);
+  }
 
-            <div class="mb-3">
-              <label for="prenom" class="form-label">Prénom</label>
-              <input id="prenom" name="prenom" class="form-control <?= cls_invalid($errors,'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>">
-              <div class="invalid-feedback" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
-            </div>
+  .auth-subtitle {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
 
-            <div class="mb-3">
-              <label for="email" class="form-label">Email</label>
-              <input id="email" name="email" class="form-control <?= cls_invalid($errors,'email') ?>" value="<?= e($values['email'] ?? '') ?>">
-              <div class="invalid-feedback" id="emailError"><?= e($errors['email'] ?? '') ?></div>
-            </div>
+  .auth-field {
+    margin-bottom: 1rem;
+  }
 
-            <div class="mb-3">
-              <label for="password" class="form-label">Mot de passe</label>
-              <input id="password" name="password" type="password" class="form-control <?= cls_invalid($errors,'password') ?>">
-              <div class="invalid-feedback" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
-            </div>
+  .auth-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+    color: var(--kibo-dark);
+  }
 
-            <div class="mb-3">
-              <label for="confirm_password" class="form-label">Confirmation</label>
-              <input id="confirm_password" name="confirm_password" type="password" class="form-control <?= cls_invalid($errors,'confirm_password') ?>">
-              <div class="invalid-feedback" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
-            </div>
+  .auth-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
 
-            <div class="mb-3">
-              <label for="telephone" class="form-label">Téléphone</label>
-              <input id="telephone" name="telephone" class="form-control <?= cls_invalid($errors,'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>">
-              <div class="invalid-feedback" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
-            </div>
+  .auth-input.is-invalid {
+    border-color: #dc2626;
+  }
 
-            <button class="btn btn-primary w-100" type="submit">S'inscrire</button>
-          </form>
+  .auth-error {
+    display: block;
+    font-size: 0.82rem;
+    color: #dc2626;
+    margin-top: 0.25rem;
+  }
 
-          <script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
-        </div>
+  .d-none {
+    display: none !important;
+  }
+
+  .alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid transparent;
+  }
+
+  .alert-success {
+    background-color: #dcfce7;
+    border-color: #86efac;
+    color: #166534;
+  }
+
+  .alert-danger {
+    background-color: #fee2e2;
+    border-color: #fca5a5;
+    color: #991b1b;
+  }
+
+  .auth-footer {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+</style>
+
+<div class="auth-wrapper">
+  <div class="kibo-card" style="padding: 1.5rem;">
+    <div class="auth-header">
+      <h1>Inscription utilisateur 📝</h1>
+      <p class="auth-subtitle">Créez votre compte pour commander vos fournitures et articles de papeterie.</p>
+    </div>
+
+    <?php if (!empty($success)): ?>
+      <div class="alert alert-success">Inscription réussie ✅</div>
+    <?php endif; ?>
+
+    <form id="registerForm" method="post" action="/register" novalidate>
+      <div id="formStatus" class="alert d-none"></div>
+
+      <div class="auth-field">
+        <label for="nom" class="auth-label">Nom</label>
+        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
       </div>
+
+      <div class="auth-field">
+        <label for="prenom" class="auth-label">Prénom</label>
+        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="email" class="auth-label">Email</label>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="emailError"><?= e($errors['email'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="password" class="auth-label">Mot de passe</label>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" required>
+        <div class="invalid-feedback auth-error" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="confirm_password" class="auth-label">Confirmation</label>
+        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" required>
+        <div class="invalid-feedback auth-error" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="telephone" class="auth-label">Téléphone</label>
+        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
+      </div>
+
+      <button class="btn-kibo btn-kibo-primary" type="submit" style="width: 100%; justify-content: center;">
+        S'inscrire
+      </button>
+    </form>
+
+    <div class="auth-footer">
+      Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
   </div>
 </div>
-</body>
-</html>
 
+<script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/clients/delete.php
@@ -3162,8 +3447,7 @@ FICHIER : ./app/views/produits/manage.php
 FICHIER : ./app/views/shop/index.php
 ==================================================
 <?php require __DIR__ . '/../layout/header.php';
-$imgs = $p['images'] ?? [];
-$mainImg = $imgs[0]['chemin_image'] ?? '/uploads/produits/defaults/default-produit.svg';
+
 
 ?>
 
@@ -3204,7 +3488,11 @@ $mainImg = $imgs[0]['chemin_image'] ?? '/uploads/produits/defaults/default-produ
 <?php else: ?>
     <div class="product-grid">
         <?php foreach ($produits as $p): ?>
-            <?php $inStock = (int) $p['stock'] > 0; ?>
+            <?php $inStock = (int) $p['stock'] > 0;  
+            $imgs = $p['images'] ?? [];
+            $mainImg = $imgs[0]['chemin_image'] ?? '/uploads/produits/defaults/default-produit.svg';
+
+            ?>
             <article class="product-card" data-product-id="<?= (int) $p['id'] ?>">
                 <div>
                    <div class="product-img-box" style="position:relative; margin-bottom:0.85rem;">
@@ -3468,15 +3756,15 @@ FICHIER : ./documentation/Flightphp-Avancement-20260712.md
 
 ## Identité du binôme
 
-| Champ                                       | Valeur                                                                                                                                  |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                  |
-| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                               |
-| Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                               |
-| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                                                                                               |
-| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                               |
+| Champ                                       | Valeur                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Membre 1 (nom, prénom)                      | ANDRIANANDRAINY Ny Avo                                                                                                                   |
+| ETU 1 (numéro étudiant du membre 1)         | ETU004367                                                                                                                                |
+| Membre 2 (nom, prénom)                      | RANDRIAMAHEFA Jean Pierre                                                                                                                |
+| ETU 2 (numéro étudiant du membre 2)         | ETU004085                                                                                                                                |
+| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                                |
 | Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)                         |
-| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
+| Adresse du dépôt Git                        | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -5067,6 +5355,18 @@ administrateur ::
 FICHIER : ./source.txt
 ==================================================
 
+
+==================================================
+FICHIER : ./To do/To do.md
+==================================================
+# To do liste
+
+## Inscription
+
+- [ ] droit : visiteur
+- [ ] route : GET ; /login
+- [ ] Controlleur :  AuthController.php
+- [ ] Table : Users , Role
 
 ==================================================
 FICHIER : ./vendor
