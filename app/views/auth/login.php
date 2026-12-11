@@ -1,46 +1,117 @@
-<?php function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); } ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Connexion — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container mt-5">
-  <div class="row justify-content-center">
-    <div class="col-md-5">
-      <div class="card shadow-sm">
-        <div class="card-header text-center"><h1 class="h4 mb-0">Connexion</h1></div>
-        <div class="card-body">
-          <?php if (!empty($flash)): ?>
-            <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-          <?php endif; ?>
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 
-          <?php if (!empty($error)): ?>
-            <div class="alert alert-danger"><?= e($error) ?></div>
-          <?php endif; ?>
+require __DIR__ . '/../layout/header.php';
+?>
 
-          <form method="post" action="/login" novalidate>
-            <div class="mb-3">
-              <label for="email" class="form-label">Adresse e-mail</label>
-              <input id="email" name="email" type="email" class="form-control" value="<?= e('admin@papeterie.mg') ?>" required>
-            </div>
-            <div class="mb-3">
-              <label for="password" class="form-label">Mot de passe</label>
-              <input id="password" name="password" type="password" class="form-control"  value="password"required>
-            </div>
-            <button type="submit" class="btn btn-primary w-100">Se connecter</button>
-          </form>
+<style>
+  .auth-wrapper {
+    max-width: 440px;
+    margin: 2rem auto;
+  }
 
-          <hr>
-          <div class="text-center">
-            <a href="/register">Créer un compte</a>
-          </div>
-        </div>
+  .auth-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+    text-align: center;
+  }
+
+  .auth-header h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem 0;
+    color: var(--kibo-dark);
+  }
+
+  .auth-subtitle {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+
+  .auth-field {
+    margin-bottom: 1rem;
+  }
+
+  .auth-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+    color: var(--kibo-dark);
+  }
+
+  .auth-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .auth-alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid #fecaca;
+    background-color: #fef2f2;
+    color: #991b1b;
+  }
+
+  .auth-alert-success {
+    border-color: #86efac;
+    background-color: #dcfce7;
+    color: #166534;
+  }
+
+  .auth-footer {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+</style>
+
+<div class="auth-wrapper">
+  <div class="kibo-card" style="padding: 1.5rem;">
+    <div class="auth-header">
+      <h1>Connexion 🔐</h1>
+      <p class="auth-subtitle">Accédez à votre espace Papeterie.</p>
+    </div>
+
+    <?php if (!empty($flash)): ?>
+      <?php $isSuccess = (($flash['type'] ?? '') === 'success'); ?>
+      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>">
+        <?= e($flash['message'] ?? '') ?>
       </div>
+    <?php endif; ?>
+
+    <?php if (!empty($error)): ?>
+      <div class="auth-alert">
+        <?= e($error) ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="/login" novalidate>
+      <div class="auth-field">
+        <label for="email" class="auth-label">Adresse e-mail</label>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input" value="<?= e('admin@papeterie.mg') ?>" required>
+      </div>
+
+      <div class="auth-field">
+        <label for="password" class="auth-label">Mot de passe</label>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input" value="password" required>
+      </div>
+
+      <button type="submit" class="btn-kibo btn-kibo-primary" style="width: 100%; justify-content: center;">
+        Se connecter
+      </button>
+    </form>
+
+    <div class="auth-footer">
+      <a href="/register">Créer un compte</a>
     </div>
   </div>
 </div>
-</body>
-</html>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>

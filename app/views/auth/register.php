@@ -1,73 +1,163 @@
 <?php
-function e($v){ return htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8'); }
-function cls_invalid($errors, $field){ return ($errors[$field] ?? '') !== '' ? 'is-invalid' : ''; }
+function e($v)
+{
+  return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+}
+function cls_invalid($errors, $field)
+{
+  return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
+}
+
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Inscription</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container mt-5">
-  <div class="row justify-content-center">
-    <div class="col-md-6">
-      <div class="card">
-        <div class="card-header text-center"><h4>Inscription utilisateur</h4></div>
-        <div class="card-body">
 
-          <?php if (!empty($success)): ?>
-            <div class="alert alert-success">Inscription réussie ✅</div>
-          <?php endif; ?>
+<style>
+  .auth-wrapper {
+    max-width: 560px;
+    margin: 1.5rem auto;
+  }
 
-          <form id="registerForm" method="post" action="/register" novalidate>
-            <div id="formStatus" class="alert d-none"></div>
+  .auth-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+  }
 
-            <div class="mb-3">
-              <label for="nom" class="form-label">Nom</label>
-              <input id="nom" name="nom" class="form-control <?= cls_invalid($errors,'nom') ?>" value="<?= e($values['nom'] ?? '') ?>">
-              <div class="invalid-feedback" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
-            </div>
+  .auth-header h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem 0;
+    color: var(--kibo-dark);
+  }
 
-            <div class="mb-3">
-              <label for="prenom" class="form-label">Prénom</label>
-              <input id="prenom" name="prenom" class="form-control <?= cls_invalid($errors,'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>">
-              <div class="invalid-feedback" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
-            </div>
+  .auth-subtitle {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
 
-            <div class="mb-3">
-              <label for="email" class="form-label">Email</label>
-              <input id="email" name="email" class="form-control <?= cls_invalid($errors,'email') ?>" value="<?= e($values['email'] ?? '') ?>">
-              <div class="invalid-feedback" id="emailError"><?= e($errors['email'] ?? '') ?></div>
-            </div>
+  .auth-field {
+    margin-bottom: 1rem;
+  }
 
-            <div class="mb-3">
-              <label for="password" class="form-label">Mot de passe</label>
-              <input id="password" name="password" type="password" class="form-control <?= cls_invalid($errors,'password') ?>">
-              <div class="invalid-feedback" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
-            </div>
+  .auth-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+    color: var(--kibo-dark);
+  }
 
-            <div class="mb-3">
-              <label for="confirm_password" class="form-label">Confirmation</label>
-              <input id="confirm_password" name="confirm_password" type="password" class="form-control <?= cls_invalid($errors,'confirm_password') ?>">
-              <div class="invalid-feedback" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
-            </div>
+  .auth-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
 
-            <div class="mb-3">
-              <label for="telephone" class="form-label">Téléphone</label>
-              <input id="telephone" name="telephone" class="form-control <?= cls_invalid($errors,'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>">
-              <div class="invalid-feedback" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
-            </div>
+  .auth-input.is-invalid {
+    border-color: #dc2626;
+  }
 
-            <button class="btn btn-primary w-100" type="submit">S'inscrire</button>
-          </form>
+  .auth-error {
+    display: block;
+    font-size: 0.82rem;
+    color: #dc2626;
+    margin-top: 0.25rem;
+  }
 
-          <script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
-        </div>
+  .d-none {
+    display: none !important;
+  }
+
+  .alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid transparent;
+  }
+
+  .alert-success {
+    background-color: #dcfce7;
+    border-color: #86efac;
+    color: #166534;
+  }
+
+  .alert-danger {
+    background-color: #fee2e2;
+    border-color: #fca5a5;
+    color: #991b1b;
+  }
+
+  .auth-footer {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
+</style>
+
+<div class="auth-wrapper">
+  <div class="kibo-card" style="padding: 1.5rem;">
+    <div class="auth-header">
+      <h1>Inscription utilisateur 📝</h1>
+      <p class="auth-subtitle">Créez votre compte pour commander vos fournitures et articles de papeterie.</p>
+    </div>
+
+    <?php if (!empty($success)): ?>
+      <div class="alert alert-success">Inscription réussie ✅</div>
+    <?php endif; ?>
+
+    <form id="registerForm" method="post" action="/register" novalidate>
+      <div id="formStatus" class="alert d-none"></div>
+
+      <div class="auth-field">
+        <label for="nom" class="auth-label">Nom</label>
+        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
       </div>
+
+      <div class="auth-field">
+        <label for="prenom" class="auth-label">Prénom</label>
+        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="email" class="auth-label">Email</label>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="emailError"><?= e($errors['email'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="password" class="auth-label">Mot de passe</label>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" required>
+        <div class="invalid-feedback auth-error" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="confirm_password" class="auth-label">Confirmation</label>
+        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" required>
+        <div class="invalid-feedback auth-error" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
+      </div>
+
+      <div class="auth-field">
+        <label for="telephone" class="auth-label">Téléphone</label>
+        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" required>
+        <div class="invalid-feedback auth-error" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
+      </div>
+
+      <button class="btn-kibo btn-kibo-primary" type="submit" style="width: 100%; justify-content: center;">
+        S'inscrire
+      </button>
+    </form>
+
+    <div class="auth-footer">
+      Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
   </div>
 </div>
-</body>
-</html>
+
+<script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>

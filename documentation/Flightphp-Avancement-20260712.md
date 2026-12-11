@@ -5,15 +5,15 @@
 
 ## Identité du binôme
 
-| Champ                                       | Valeur                                                                                                                                  |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Membre 1 (nom, prénom)                     | ANDRIANANDRAINY Ny Avo                                                                                                                  |
-| ETU 1 (numéro étudiant du membre 1)       | ETU004367                                                                                                                               |
-| Membre 2 (nom, prénom)                     | RANDRIAMAHEFA Jean Pierre                                                                                                               |
-| ETU 2 (numéro étudiant du membre 2)       | ETU004085                                                                                                                               |
-| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                               |
+| Champ                                       | Valeur                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Membre 1 (nom, prénom)                      | ANDRIANANDRAINY Ny Avo                                                                                                                   |
+| ETU 1 (numéro étudiant du membre 1)         | ETU004367                                                                                                                                |
+| Membre 2 (nom, prénom)                      | RANDRIAMAHEFA Jean Pierre                                                                                                                |
+| ETU 2 (numéro étudiant du membre 2)         | ETU004085                                                                                                                                |
+| Contexte choisi (gargote, papeterie, autre) | papeterie                                                                                                                                |
 | Nom du projet                               | [7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight)                         |
-| Adresse du dépôt Git                      | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
+| Adresse du dépôt Git                        | [github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight) |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
