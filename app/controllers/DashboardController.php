@@ -72,4 +72,34 @@ class DashboardController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Droits utilisateur mis à jour.'];
         Flight::redirect('/dashboard');
     }
+
+    public static function users(): void {
+
+        $pdo = Flight::db();
+        $stats = [
+            'produits' => (int)$pdo->query("SELECT COUNT(*) FROM Produit WHERE deleted_at IS NULL")->fetchColumn(),
+            'clients' => (int)$pdo->query("SELECT COUNT(*) FROM Client WHERE deleted_at IS NULL")->fetchColumn(),
+            'commandes' => (int)$pdo->query("SELECT COUNT(*) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
+            'ca_total' => (float)$pdo->query("SELECT COALESCE(SUM(total_ttc),0) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
+        ];
+
+        $users = $pdo->query("
+            SELECT u.id, u.nom, u.prenom, u.email, u.telephone, u.actif, u.role_id, r.libelle AS role_libelle
+            FROM Users u INNER JOIN Role r ON r.id = u.role_id
+            ORDER BY u.id ASC
+        ")->fetchAll();
+
+        $roles = $pdo->query("SELECT * FROM Role WHERE id > 1 ORDER BY id ASC")->fetchAll();
+        $recentOrders = (new CommandeRepository($pdo))->getRecentOrders(8);
+
+        Flight::render('dashboard/users', [
+            'pageTitle' => 'Dashboard Administrateur',
+            'stats' => $stats,
+            'users' => $users,
+            'roles' => $roles,
+            'recentOrders' => $recentOrders,
+            'flash' => $_SESSION['flash'] ?? null,
+        ]);
+        unset($_SESSION['flash']);
+    }
 }

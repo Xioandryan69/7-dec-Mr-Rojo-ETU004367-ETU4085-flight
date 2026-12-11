@@ -67,6 +67,10 @@ Flight::route('GET /dashboard', function () {
     AuthService::requireRoles(['Administrateur']);
     DashboardController::index();
 });
+Flight::route('GET /dashboard/users', function () {
+    AuthService::requireRoles(['Administrateur']);
+    DashboardController::users();
+});
 Flight::route('POST /dashboard/users/create', function () {
     AuthService::requireRoles(['Administrateur']);
     DashboardController::createManager();
