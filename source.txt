@@ -1,7 +1,7 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 11:22:53 EAT
-Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
+Date : ven. 11 déc. 2026 11:25:49 EAT
+Répertoire : /home/jean/Bureau/L3/S5/Web Avance/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
 
@@ -288,7 +288,6 @@ class ClientController
             'errors' => [],
         ]);
     }
-
     public static function store(): void
     {
         $repo = self::makeRepo();
@@ -310,7 +309,6 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client créé avec succès.'];
         Flight::redirect('/clients/' . $newId);
     }
-
     public static function editForm(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -340,7 +338,6 @@ class ClientController
             'errors' => [],
         ]);
     }
-
     public static function update(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -373,7 +370,6 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client mis à jour avec succès.'];
         Flight::redirect('/clients/' . (int)$id);
     }
-
     public static function confirmDelete(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -390,7 +386,6 @@ class ClientController
 
         Flight::render('clients/delete', ['client' => $client]);
     }
-
     public static function destroy(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -692,6 +687,36 @@ class DashboardController
 
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Droits utilisateur mis à jour.'];
         Flight::redirect('/dashboard');
+    }
+
+    public static function users(): void {
+
+        $pdo = Flight::db();
+        $stats = [
+            'produits' => (int)$pdo->query("SELECT COUNT(*) FROM Produit WHERE deleted_at IS NULL")->fetchColumn(),
+            'clients' => (int)$pdo->query("SELECT COUNT(*) FROM Client WHERE deleted_at IS NULL")->fetchColumn(),
+            'commandes' => (int)$pdo->query("SELECT COUNT(*) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
+            'ca_total' => (float)$pdo->query("SELECT COALESCE(SUM(total_ttc),0) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
+        ];
+
+        $users = $pdo->query("
+            SELECT u.id, u.nom, u.prenom, u.email, u.telephone, u.actif, u.role_id, r.libelle AS role_libelle
+            FROM Users u INNER JOIN Role r ON r.id = u.role_id
+            ORDER BY u.id ASC
+        ")->fetchAll();
+
+        $roles = $pdo->query("SELECT * FROM Role WHERE id > 1 ORDER BY id ASC")->fetchAll();
+        $recentOrders = (new CommandeRepository($pdo))->getRecentOrders(8);
+
+        Flight::render('dashboard/users', [
+            'pageTitle' => 'Dashboard Administrateur',
+            'stats' => $stats,
+            'users' => $users,
+            'roles' => $roles,
+            'recentOrders' => $recentOrders,
+            'flash' => $_SESSION['flash'] ?? null,
+        ]);
+        unset($_SESSION['flash']);
     }
 }
 
@@ -2154,6 +2179,10 @@ Flight::route('GET /dashboard', function () {
     AuthService::requireRoles(['Administrateur']);
     DashboardController::index();
 });
+Flight::route('GET /dashboard/users', function () {
+    AuthService::requireRoles(['Administrateur']);
+    DashboardController::users();
+});
 Flight::route('POST /dashboard/users/create', function () {
     AuthService::requireRoles(['Administrateur']);
     DashboardController::createManager();
@@ -2903,8 +2932,11 @@ FICHIER : ./app/views/clients/form.php
 <?php
 function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 function err($errors, $k) { return $errors[$k] ?? ''; }
+
 $isEdit = ($mode === 'edit');
 $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
+
+require __DIR__ . '/../layout/header.php';
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -2929,54 +2961,179 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
               <div class="invalid-feedback"><?= e(err($errors, 'nom')) ?></div>
             </div>
 
-            <div class="mb-3">
-              <label for="prenom" class="form-label">Prénom</label>
-              <input id="prenom" name="prenom" class="form-control <?= err($errors, 'prenom') ? 'is-invalid' : '' ?>" value="<?= e($values['prenom']) ?>">
-              <div class="invalid-feedback"><?= e(err($errors, 'prenom')) ?></div>
-            </div>
+<style>
+  .client-form-wrapper {
+    max-width: 680px;
+    margin: 1.5rem auto;
+  }
 
-            <div class="mb-3">
-              <label for="type_client_id" class="form-label">Type de client *</label>
-              <select id="type_client_id" name="type_client_id" class="form-select <?= err($errors, 'type_client_id') ? 'is-invalid' : '' ?>">
-                <?php foreach ($types as $t): ?>
-                  <option value="<?= (int)$t['id'] ?>" <?= ((int)$values['type_client_id'] === (int)$t['id']) ? 'selected' : '' ?>>
-                    <?= e($t['libelle']) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-              <div class="invalid-feedback"><?= e(err($errors, 'type_client_id')) ?></div>
-            </div>
+  .client-form-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 0.9rem;
+    margin-bottom: 1.25rem;
+  }
 
-            <div class="mb-3">
-              <label for="telephone" class="form-label">Téléphone</label>
-              <input id="telephone" name="telephone" class="form-control <?= err($errors, 'telephone') ? 'is-invalid' : '' ?>" value="<?= e($values['telephone']) ?>">
-              <div class="invalid-feedback"><?= e(err($errors, 'telephone')) ?></div>
-            </div>
+  .client-form-header h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem 0;
+    color: var(--kibo-dark);
+  }
 
-            <div class="mb-3">
-              <label for="email" class="form-label">Email</label>
-              <input id="email" name="email" type="email" class="form-control <?= err($errors, 'email') ? 'is-invalid' : '' ?>" value="<?= e($values['email']) ?>">
-              <div class="invalid-feedback"><?= e(err($errors, 'email')) ?></div>
-            </div>
+  .client-form-subtitle {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--kibo-muted);
+  }
 
-            <div class="mb-3">
-              <label for="adresse" class="form-label">Adresse</label>
-              <textarea id="adresse" name="adresse" rows="2" class="form-control"><?= e($values['adresse']) ?></textarea>
-            </div>
+  .client-field {
+    margin-bottom: 1rem;
+  }
 
-            <div class="d-flex justify-content-between">
-              <a href="/clients" class="btn btn-secondary">Annuler</a>
-              <button type="submit" class="btn btn-primary"><?= $isEdit ? 'Enregistrer les modifications' : 'Créer le client' ?></button>
-            </div>
-          </form>
-        </div>
-      </div>
+  .client-label {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+    color: var(--kibo-dark);
+  }
+
+  .client-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .client-input.is-invalid {
+    border-color: #dc2626;
+  }
+
+  .client-error {
+    display: block;
+    font-size: 0.82rem;
+    color: #dc2626;
+    margin-top: 0.25rem;
+  }
+
+  .client-form-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    flex-wrap: wrap;
+  }
+</style>
+
+<div class="client-form-wrapper">
+  <div class="kibo-card" style="padding: 1.5rem;">
+    <div class="client-form-header">
+      <h1><?= $isEdit ? 'Modifier le client #' . (int)$clientId . ' ✏️' : 'Ajouter un client ➕' ?></h1>
+      <p class="client-form-subtitle">
+        <?= $isEdit ? 'Mettez à jour les informations de la fiche client.' : 'Renseignez les coordonnées du nouveau client.' ?>
+      </p>
     </div>
+
+    <form method="post" action="<?= e($action) ?>" novalidate>
+      <div class="client-field">
+        <label for="nom" class="client-label">Nom / Raison sociale *</label>
+        <input
+          id="nom"
+          name="nom"
+          class="form-control-kibo client-input <?= err($errors, 'nom') ? 'is-invalid' : '' ?>"
+          value="<?= e($values['nom'] ?? '') ?>"
+        >
+        <?php if (err($errors, 'nom')): ?>
+          <div class="client-error"><?= e(err($errors, 'nom')) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="client-field">
+        <label for="prenom" class="client-label">Prénom</label>
+        <input
+          id="prenom"
+          name="prenom"
+          class="form-control-kibo client-input <?= err($errors, 'prenom') ? 'is-invalid' : '' ?>"
+          value="<?= e($values['prenom'] ?? '') ?>"
+        >
+        <?php if (err($errors, 'prenom')): ?>
+          <div class="client-error"><?= e(err($errors, 'prenom')) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="client-field">
+        <label for="type_client_id" class="client-label">Type de client *</label>
+        <select
+          id="type_client_id"
+          name="type_client_id"
+          class="form-control-kibo client-input <?= err($errors, 'type_client_id') ? 'is-invalid' : '' ?>"
+        >
+          <?php foreach ($types as $t): ?>
+            <option value="<?= (int)$t['id'] ?>" <?= ((int)($values['type_client_id'] ?? 0) === (int)$t['id']) ? 'selected' : '' ?>>
+              <?= e($t['libelle']) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <?php if (err($errors, 'type_client_id')): ?>
+          <div class="client-error"><?= e(err($errors, 'type_client_id')) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="client-field">
+        <label for="telephone" class="client-label">Téléphone</label>
+        <input
+          id="telephone"
+          name="telephone"
+          class="form-control-kibo client-input <?= err($errors, 'telephone') ? 'is-invalid' : '' ?>"
+          value="<?= e($values['telephone'] ?? '') ?>"
+        >
+        <?php if (err($errors, 'telephone')): ?>
+          <div class="client-error"><?= e(err($errors, 'telephone')) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="client-field">
+        <label for="email" class="client-label">Email</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          class="form-control-kibo client-input <?= err($errors, 'email') ? 'is-invalid' : '' ?>"
+          value="<?= e($values['email'] ?? '') ?>"
+        >
+        <?php if (err($errors, 'email')): ?>
+          <div class="client-error"><?= e(err($errors, 'email')) ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="client-field">
+        <label for="adresse" class="client-label">Adresse</label>
+        <textarea
+          id="adresse"
+          name="adresse"
+          rows="2"
+          class="form-control-kibo client-input"
+        ><?= e($values['adresse'] ?? '') ?></textarea>
+      </div>
+
+      <div class="client-form-actions">
+        <a href="/clients" class="btn-kibo">Annuler</a>
+        <button type="submit" class="btn-kibo btn-kibo-primary">
+          <?= $isEdit ? 'Enregistrer les modifications' : 'Créer le client' ?>
+        </button>
+      </div>
+    </form>
   </div>
 </div>
+<<<<<<< HEAD
 <script src="/js/form-submit.js" defer></script>
 </body>
 </html>
+=======
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+>>>>>>> bc1fb08f6a9d399870a5341fadbd540907e5bc00
+
 
 ==================================================
 FICHIER : ./app/views/clients/index.php
@@ -2987,19 +3144,144 @@ function pageUrl($p, $search, $typeId) {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'type_id' => $typeId], fn($x) => $x !== null && $x !== ''));
     return '/clients' . ($qs ? '?' . $qs : '');
 }
+
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Clients — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">Clients de la papeterie (<?= (int)$total ?>)</h1>
-    <a href="/clients/create" class="btn btn-primary">+ Nouveau client</a>
+
+<style>
+  .clients-filter-form {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr auto;
+    gap: 0.6rem;
+    margin-bottom: 1.25rem;
+    align-items: center;
+  }
+
+  @media (max-width: 768px) {
+    .clients-filter-form {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .clients-table-wrap {
+    overflow-x: auto;
+  }
+
+  .clients-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+
+  .clients-table th,
+  .clients-table td {
+    padding: 0.75rem 0.9rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .clients-table th {
+    background-color: #f8fafc;
+    color: var(--kibo-dark);
+    font-weight: 600;
+  }
+
+  .clients-table tbody tr:hover {
+    background-color: #f8fafc;
+  }
+
+  .client-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    background-color: #f1f5f9;
+    color: var(--kibo-dark);
+    border: 1px solid #cbd5e1;
+  }
+
+  .client-actions {
+    display: flex;
+    gap: 0.35rem;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .btn-kibo-sm {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .btn-kibo-danger {
+    border-color: #dc2626;
+    color: #dc2626;
+    background-color: #ffffff;
+  }
+
+  .btn-kibo-danger:hover {
+    background-color: #fef2f2;
+  }
+
+  .kibo-alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid #cbd5e1;
+    background-color: #f8fafc;
+    color: var(--kibo-dark);
+  }
+
+  .kibo-alert-success {
+    border-color: #86efac;
+    background-color: #dcfce7;
+    color: #166534;
+  }
+
+  .kibo-alert-danger {
+    border-color: #fca5a5;
+    background-color: #fee2e2;
+    color: #991b1b;
+  }
+
+  .kibo-pagination {
+    display: flex;
+    justify-content: center;
+    gap: 0.35rem;
+    margin-top: 1.25rem;
+    flex-wrap: wrap;
+  }
+
+  .page-link-kibo {
+    display: inline-block;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--kibo-dark);
+    text-decoration: none;
+    font-size: 0.88rem;
+  }
+
+  .page-link-kibo.active {
+    font-weight: 600;
+    border-color: var(--kibo-dark);
+    background-color: #f1f5f9;
+  }
+
+  .page-link-kibo.disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+</style>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.25rem; margin:0; color:var(--kibo-dark);">
+      Clients de la papeterie (<?= (int)$total ?>) 👥
+    </h1>
+    <small style="color:var(--kibo-muted);">Recherchez, filtrez et gérez vos fiches clients.</small>
   </div>
 
   <?php if (!empty($flash)): ?>
@@ -3084,60 +3366,185 @@ function pageUrl($p, $search, $typeId) {
 </body>
 </html>
 
+
 ==================================================
 FICHIER : ./app/views/clients/show.php
 ==================================================
-<?php function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); } ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Détail client #<?= (int)$client['id'] ?></title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">Client : <?= e($client['nom']) ?> <?= e($client['prenom']) ?></h1>
-    <div>
-      <a href="/clients/<?= (int)$client['id'] ?>/edit" class="btn btn-warning">Modifier</a>
-      <a href="/clients/<?= (int)$client['id'] ?>/delete" class="btn btn-danger">Supprimer</a>
-      <a href="/clients" class="btn btn-secondary">Retour liste</a>
-    </div>
+<?php
+function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+
+require __DIR__ . '/../layout/header.php';
+?>
+
+<style>
+  .detail-actions {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .btn-kibo-danger {
+    border-color: #dc2626;
+    color: #dc2626;
+    background-color: #ffffff;
+  }
+
+  .btn-kibo-danger:hover {
+    background-color: #fef2f2;
+  }
+
+  .client-info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+  }
+
+  .client-info-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .client-info-label {
+    font-size: 0.82rem;
+    color: var(--kibo-muted);
+    font-weight: 500;
+  }
+
+  .client-info-value {
+    font-size: 0.95rem;
+    color: var(--kibo-dark);
+  }
+
+  .orders-section {
+    margin-top: 1.5rem;
+  }
+
+  .orders-title {
+    font-size: 1.05rem;
+    margin: 0 0 0.85rem 0;
+    color: var(--kibo-dark);
+  }
+
+  .orders-table-wrap {
+    overflow-x: auto;
+  }
+
+  .orders-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  .orders-table th,
+  .orders-table td {
+    padding: 0.7rem 0.85rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .orders-table th {
+    background-color: #f8fafc;
+    color: var(--kibo-dark);
+    font-weight: 600;
+  }
+
+  .orders-table tbody tr:hover {
+    background-color: #f8fafc;
+  }
+
+  .order-status-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    background-color: #f1f5f9;
+    color: var(--kibo-dark);
+    border: 1px solid #cbd5e1;
+  }
+
+  .orders-empty {
+    text-align: center;
+    padding: 1.5rem;
+    color: var(--kibo-muted);
+    font-size: 0.92rem;
+  }
+</style>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.25rem; margin:0; color:var(--kibo-dark);">
+      Client : <?= e($client['nom']) ?> <?= e($client['prenom']) ?> 👤
+    </h1>
+    <small style="color:var(--kibo-muted);">Fiche client #<?= (int)$client['id'] ?> et historique des commandes.</small>
   </div>
 
-  <div class="card mb-4">
-    <div class="card-body">
-      <p><strong>Type :</strong> <?= e($client['type_libelle']) ?></p>
-      <p><strong>Téléphone :</strong> <?= e($client['telephone'] ?: 'Non renseigné') ?></p>
-      <p><strong>Email :</strong> <?= e($client['email'] ?: 'Non renseigné') ?></p>
-      <p class="mb-0"><strong>Adresse :</strong> <?= e($client['adresse'] ?: 'Non renseignée') ?></p>
-    </div>
+  <div class="detail-actions">
+    <a href="/clients/<?= (int)$client['id'] ?>/edit" class="btn-kibo">Modifier</a>
+    <a href="/clients/<?= (int)$client['id'] ?>/delete" class="btn-kibo btn-kibo-danger">Supprimer</a>
+    <a href="/clients" class="btn-kibo btn-kibo-primary">Retour liste</a>
   </div>
-
-  <h2 class="h5">Commandes associées (<?= count($orders) ?>)</h2>
-  <?php if (empty($orders)): ?>
-    <div class="alert alert-light border">Aucune commande enregistrée pour ce client.</div>
-  <?php else: ?>
-    <table class="table table-sm bg-white">
-      <thead>
-        <tr><th>N° Commande</th><th>Date</th><th>Statut</th><th>Total TTC</th></tr>
-      </thead>
-      <tbody>
-      <?php foreach ($orders as $o): ?>
-        <tr>
-          <td><?= e($o['numero_commande']) ?></td>
-          <td><?= e($o['date_commande']) ?></td>
-          <td><?= e($o['statut']) ?></td>
-          <td><?= e(number_format((float)$o['total_ttc'], 0, ',', ' ')) ?> Ar</td>
-        </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
-  <?php endif; ?>
 </div>
-</body>
-</html>
+
+<div class="kibo-card" style="padding: 1.35rem;">
+  <div class="client-info-grid">
+    <div class="client-info-item">
+      <span class="client-info-label">Type</span>
+      <span class="client-info-value"><?= e($client['type_libelle']) ?></span>
+    </div>
+
+    <div class="client-info-item">
+      <span class="client-info-label">Téléphone</span>
+      <span class="client-info-value"><?= e($client['telephone'] ?: 'Non renseigné') ?></span>
+    </div>
+
+    <div class="client-info-item">
+      <span class="client-info-label">Email</span>
+      <span class="client-info-value"><?= e($client['email'] ?: 'Non renseigné') ?></span>
+    </div>
+
+    <div class="client-info-item">
+      <span class="client-info-label">Adresse</span>
+      <span class="client-info-value"><?= e($client['adresse'] ?: 'Non renseignée') ?></span>
+    </div>
+  </div>
+</div>
+
+<section class="orders-section">
+  <h2 class="orders-title">Commandes associées (<?= count($orders) ?>) 📦</h2>
+
+  <?php if (empty($orders)): ?>
+    <div class="kibo-card orders-empty">
+      Aucune commande enregistrée pour ce client.
+    </div>
+  <?php else: ?>
+    <div class="kibo-card orders-table-wrap" style="padding: 0;">
+      <table class="orders-table">
+        <thead>
+          <tr>
+            <th>N° Commande</th>
+            <th>Date</th>
+            <th>Statut</th>
+            <th>Total TTC</th>
+          </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($orders as $o): ?>
+          <tr>
+            <td><strong><?= e($o['numero_commande']) ?></strong></td>
+            <td><?= e($o['date_commande']) ?></td>
+            <td><span class="order-status-badge"><?= e($o['statut']) ?></span></td>
+            <td><?= e(number_format((float)$o['total_ttc'], 0, ',', ' ')) ?> Ar</td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</section>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/commandes/create.php
@@ -3505,6 +3912,80 @@ FICHIER : ./app/views/dashboard/index.php
 <?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
+FICHIER : ./app/views/dashboard/users.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<h1 style="font-size:1.35rem; margin-bottom:1rem;">📊 Dashboard Administrateur — Comptes, Droits & Activité</h1>
+
+<?php if (!empty($flash)): ?>
+  <div class="kibo-card" style="background:#def7ec; color:#03543f;"><?= e($flash['message']) ?></div>
+<?php endif; ?>
+
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-bottom:1.25rem;">
+  <div class="kibo-card"><small>Articles actifs</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['produits'] ?></div></div>
+  <div class="kibo-card"><small>Clients enregistrés</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['clients'] ?></div></div>
+  <div class="kibo-card"><small>Commandes validées</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['commandes'] ?></div></div>
+  <div class="kibo-card"><small>Chiffre d'affaires</small><div style="font-size:1.6rem; font-weight:800; color:var(--kibo-primary);"><?= number_format($stats['ca_total'], 0, ',', ' ') ?> Ar</div></div>
+</div>
+
+<!-- Création compte Gestionnaire / Utilisateur par Admin -->
+<div class="kibo-card" id="users">
+  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">➕ Créer un compte Gestionnaire / Employé</h2>
+  <form method="post" action="/dashboard/users/create" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
+    <input name="nom" class="form-control-kibo" placeholder="Nom *" required>
+    <input name="prenom" class="form-control-kibo" placeholder="Prénom *" required>
+    <input type="email" name="email" class="form-control-kibo" placeholder="Email *" required>
+    <input name="telephone" class="form-control-kibo" placeholder="Téléphone (034...) *" required>
+    <input type="password" name="password" class="form-control-kibo" placeholder="Mot de passe *" required>
+    <select name="role_id" class="form-control-kibo">
+      <?php foreach ($roles as $r): ?>
+        <option value="<?= (int)$r['id'] ?>" <?= (int)$r['id'] === 3 ? 'selected' : '' ?>><?= e($r['libelle']) ?></option>
+      <?php endforeach; ?>
+    </select>
+    <button type="submit" class="btn-kibo btn-kibo-primary">Créer le compte</button>
+  </form>
+</div>
+
+<!-- Attribution des rôles et activation -->
+<div class="kibo-card" style="overflow-x:auto;">
+  <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">🛡️ Gestion des comptes et droits</h2>
+  <table class="kibo-table">
+    <thead>
+      <tr><th>ID</th><th>Nom & Prénom</th><th>Email</th><th>Rôle</th><th>Actif</th><th>Action</th></tr>
+    </thead>
+    <tbody>
+      <?php foreach ($users as $u): ?>
+        <tr>
+          <td>#<?= (int)$u['id'] ?></td>
+          <td><?= e($u['nom'] . ' ' . $u['prenom']) ?></td>
+          <td><?= e($u['email']) ?></td>
+          <td>
+            <form method="post" action="/dashboard/users/<?= (int)$u['id'] ?>/role" style="display:flex; gap:0.5rem; align-items:center;">
+              <select name="role_id" class="form-control-kibo" style="width:auto;">
+                <?php foreach ($roles as $r): ?>
+                  <option value="<?= (int)$r['id'] ?>" <?= ((int)$u['role_id'] === (int)$r['id']) ? 'selected' : '' ?>>
+                    <?= e($r['libelle']) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+          </td>
+          <td>
+              <input type="checkbox" name="actif" value="1" <?= ((int)$u['actif'] === 1) ? 'checked' : '' ?>>
+          </td>
+          <td>
+              <button type="submit" class="btn-kibo btn-kibo-success">Appliquer</button>
+            </form>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
+</div>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
+==================================================
 FICHIER : ./app/views/errors/403.php
 ==================================================
 <!DOCTYPE html>
@@ -3733,8 +4214,8 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
     <div class="sidebar-section">
       <div class="sidebar-title">Administration</div>
       <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= str_starts_with($currentUri, '/dashboard') ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
-        <li><a href="<?= $baseUrl ?>/dashboard#users">🛡️ Comptes & Rôles</a></li>
+        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= str_starts_with($currentUri, '/dashboard/') ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
+        <li><a href="<?= $baseUrl ?>/dashboard/users" class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a></li>
       </ul>
     </div>
     <?php endif; ?>
