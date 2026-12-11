@@ -99,6 +99,11 @@ require __DIR__ . '/../layout/header.php';
     font-size: 0.92rem;
   }
 </style>
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Accueil</a> &rsaquo;
+  <a href="/clients">Clients</a> &rsaquo;
+  <span><?= e($client['nom']) ?> <?= e($client['prenom']) ?></span>
+</nav>
 
 <div class="kibo-toolbar">
   <div>

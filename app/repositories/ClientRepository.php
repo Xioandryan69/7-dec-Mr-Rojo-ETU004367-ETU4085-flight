@@ -177,4 +177,10 @@ class ClientRepository
 
         return ['WHERE ' . implode(' AND ', $conditions), $params];
     }
+
+    public function hardDelete(int $id): bool
+    {
+        $stmt = $this->pdo->prepare("DELETE FROM Client WHERE id = :id");
+        return $stmt->execute([':id' => $id]);
+    }
 }

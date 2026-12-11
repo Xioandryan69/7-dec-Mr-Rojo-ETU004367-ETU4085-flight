@@ -176,3 +176,24 @@ Flight::route('GET /produits', function () {
     }
     ShopController::index();
 });
+Flight::route('POST /commandes/@id/lignes', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::addLine((string)$id);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::updateLine((string)$id, (string)$ligneId);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId/delete', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::deleteLine((string)$id, (string)$ligneId);
+});
+Flight::route('POST /clients/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ClientController::forceDestroy((string)$id);
+});
+
+Flight::route('POST /produits/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ProduitController::forceDestroy((string)$id);
+});

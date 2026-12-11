@@ -1,7 +1,7 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 11:25:49 EAT
-Répertoire : /home/jean/Bureau/L3/S5/Web Avance/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
+Date : ven. 11 déc. 2026 11:53:23 EAT
+Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
 
@@ -404,6 +404,31 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé (archivé).'];
         Flight::redirect('/clients');
     }
+
+    public static function forceDestroy(string $id): void
+    {
+        AuthService::requireRoles(['Administrateur']);
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = self::makeRepo();
+        try {
+            $deleted = $repo->hardDelete((int)$id);
+            if (!$deleted) {
+                Flight::notFound();
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé définitivement.'];
+        } catch (PDOException $e) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Suppression définitive impossible : des commandes sont liées à ce client.'
+            ];
+        }
+        Flight::redirect('/clients');
+    }
 }
 
 ==================================================
@@ -418,15 +443,15 @@ class CommandeController
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
 
-        $search = trim((string)($req->query->q ?? ''));
-        $statut = trim((string)($req->query->statut ?? ''));
-        $page = max(1, (int)($req->query->page ?? 1));
+        $search = trim((string) ($req->query->q ?? ''));
+        $statut = trim((string) ($req->query->statut ?? ''));
+        $page = max(1, (int) ($req->query->page ?? 1));
         $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
         $user = AuthService::currentUser();
-        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
 
         $total = $repo->countFiltered($search, $statut, $userId);
-        $totalPages = max(1, (int)ceil($total / $perPage));
+        $totalPages = max(1, (int) ceil($total / $perPage));
         $page = min($page, $totalPages);
         $offset = ($page - 1) * $perPage;
 
@@ -447,20 +472,31 @@ class CommandeController
         ]);
     }
 
-    public static function show(string $id): void
+public static function show(string $id): void
     {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
         $user = AuthService::currentUser();
-        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
-        $order = (new CommandeRepository(Flight::db()))->findDetailedOrder((int)$id, $userId);
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
+        $order = $repo->findDetailedOrder((int) $id, $userId);
 
         if ($order === null) {
             Flight::notFound();
             return;
         }
 
+        $canEditLines = !in_array($order['commande']['statut'], ['LIVREE', 'ANNULEE'], true);
+
         Flight::render('commandes/show', [
             'commande' => $order['commande'],
             'lignes' => $order['lignes'],
+            'produits' => $canEditLines ? $repo->getActiveProduits() : [],
+            'canEditLines' => $canEditLines,
             'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
             'flash' => $_SESSION['flash'] ?? null,
         ]);
@@ -469,9 +505,9 @@ class CommandeController
 
     public static function updateStatus(string $id): void
     {
-        $status = trim((string)(Flight::request()->data->statut ?? ''));
+        $status = trim((string) (Flight::request()->data->statut ?? ''));
         try {
-            (new CommandeRepository(Flight::db()))->changeStatus((int)$id, $status);
+            (new CommandeRepository(Flight::db()))->changeStatus((int) $id, $status);
             $_SESSION['flash'] = [
                 'type' => 'success',
                 'message' => 'Le statut de la commande a été mis à jour.',
@@ -480,7 +516,7 @@ class CommandeController
             $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
         }
 
-        Flight::redirect('/commandes/' . (int)$id);
+        Flight::redirect('/commandes/' . (int) $id);
     }
 
     public static function createForm(): void
@@ -501,9 +537,9 @@ class CommandeController
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
 
-        $clientId = (int)($req->data->client_id ?? 0);
-        $prodIds = (array)($req->data->produit_id ?? []);
-        $quantities = (array)($req->data->quantite ?? []);
+        $clientId = (int) ($req->data->client_id ?? 0);
+        $prodIds = (array) ($req->data->produit_id ?? []);
+        $quantities = (array) ($req->data->quantite ?? []);
 
         if ($clientId <= 0) {
             Flight::render('commandes/create', [
@@ -517,8 +553,8 @@ class CommandeController
         // Regrouper les quantités par produit si sélectionné plusieurs fois
         $aggregated = [];
         foreach ($prodIds as $idx => $pid) {
-            $pidInt = (int)$pid;
-            $qtyInt = (int)($quantities[$idx] ?? 0);
+            $pidInt = (int) $pid;
+            $qtyInt = (int) ($quantities[$idx] ?? 0);
             if ($pidInt > 0 && $qtyInt > 0) {
                 $aggregated[$pidInt] = ($aggregated[$pidInt] ?? 0) + $qtyInt;
             }
@@ -541,6 +577,109 @@ class CommandeController
                 'error' => $e->getMessage(),
             ]);
         }
+
+
+    }
+
+    private static function currentUserId(): ?int
+    {
+        $user = AuthService::currentUser();
+        return isset($user['id']) ? (int) $user['id'] : null;
+    }
+
+    private static function assertOrderAccess(int $commandeId, CommandeRepository $repo): array
+    {
+        $commande = $repo->findById($commandeId);
+        if (!$commande) {
+            Flight::notFound();
+            exit;
+        }
+
+        if (AuthService::roleName() === 'Utilisateur') {
+            $userId = self::currentUserId();
+            if ($userId === null || (int) ($commande['user_id'] ?? 0) !== $userId) {
+                http_response_code(403);
+                Flight::render('errors/403', [
+                    'role' => AuthService::roleName(),
+                    'allowedRoles' => ['Propriétaire de la commande', 'Gestionnaire', 'Administrateur'],
+                ]);
+                exit;
+            }
+        }
+
+        return $commande;
+    }
+
+    public static function addLine(string $id): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $produitId = (int) (Flight::request()->data->produit_id ?? 0);
+        $quantite = (int) (Flight::request()->data->quantite ?? 0);
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->addOrIncrementLine((int) $id, $produitId, $quantite, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Ligne ajoutée et total mis à jour.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
+    }
+
+    public static function updateLine(string $id, string $ligneId): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id) || !ctype_digit($ligneId)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $quantite = (int) (Flight::request()->data->quantite ?? 0);
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->updateLineQuantity((int) $id, (int) $ligneId, $quantite, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Quantité mise à jour et total recalculé.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
+    }
+
+    public static function deleteLine(string $id, string $ligneId): void
+    {
+        AuthService::startSession();
+        if (!ctype_digit($id) || !ctype_digit($ligneId)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new CommandeRepository(Flight::db());
+        self::assertOrderAccess((int) $id, $repo);
+
+        $ownerFilter = AuthService::roleName() === 'Utilisateur' ? self::currentUserId() : null;
+
+        try {
+            $repo->deleteLine((int) $id, (int) $ligneId, $ownerFilter);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Ligne supprimée et total recalculé.'];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int) $id);
     }
 }
 
@@ -878,6 +1017,31 @@ class ProduitController
             $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
         } catch (Throwable $e) {
             $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Erreur lors de la mise à jour (référence déjà utilisée ?).'];
+        }
+        Flight::redirect('/produits/manage');
+    }
+
+    public static function forceDestroy(string $id): void
+    {
+        AuthService::requireRoles(['Administrateur']);
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $repo = new ProduitRepository(Flight::db());
+        try {
+            $deleted = $repo->hardDelete((int)$id);
+            if (!$deleted) {
+                Flight::notFound();
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article supprimé définitivement de la base.'];
+        } catch (PDOException $e) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Suppression définitive impossible : cet article figure dans des commandes.'
+            ];
         }
         Flight::redirect('/produits/manage');
     }
@@ -1348,6 +1512,12 @@ class ClientRepository
 
         return ['WHERE ' . implode(' AND ', $conditions), $params];
     }
+
+    public function hardDelete(int $id): bool
+    {
+        $stmt = $this->pdo->prepare("DELETE FROM Client WHERE id = :id");
+        return $stmt->execute([':id' => $id]);
+    }
 }
 
 ==================================================
@@ -1371,7 +1541,7 @@ class CommandeRepository
 
         $this->pdo->beginTransaction();
         try {
-            $numero = 'CMD-' . date('Y') . '-' . str_pad((string)random_int(1, 99999), 5, '0', STR_PAD_LEFT);
+            $numero = 'CMD-' . date('Y') . '-' . str_pad((string) random_int(1, 99999), 5, '0', STR_PAD_LEFT);
             $stmtCmd = $this->pdo->prepare("
                 INSERT INTO Commande (numero_commande, client_id, user_id, statut, total_ttc)
                 VALUES (:num, :cid, :uid, 'VALIDEE', 0)
@@ -1381,7 +1551,7 @@ class CommandeRepository
                 ':cid' => $clientId,
                 ':uid' => $userId,
             ]);
-            $commandeId = (int)$this->pdo->lastInsertId();
+            $commandeId = (int) $this->pdo->lastInsertId();
 
             $totalTtc = 0.0;
             $stmtProd = $this->pdo->prepare("SELECT id, libelle, prix_unitaire, stock FROM Produit WHERE id = :id AND deleted_at IS NULL");
@@ -1392,20 +1562,21 @@ class CommandeRepository
             $stmtStock = $this->pdo->prepare("UPDATE Produit SET stock = stock - :qte WHERE id = :pid");
 
             foreach ($items as $item) {
-                $pid = (int)$item['produit_id'];
-                $qte = (int)$item['quantite'];
-                if ($qte <= 0) continue;
+                $pid = (int) $item['produit_id'];
+                $qte = (int) $item['quantite'];
+                if ($qte <= 0)
+                    continue;
 
                 $stmtProd->execute([':id' => $pid]);
                 $prod = $stmtProd->fetch();
                 if (!$prod) {
                     throw new RuntimeException("Produit #{$pid} introuvable.");
                 }
-                if ((int)$prod['stock'] < $qte) {
+                if ((int) $prod['stock'] < $qte) {
                     throw new RuntimeException("Stock insuffisant pour « {$prod['libelle']} » (disponible : {$prod['stock']}).");
                 }
 
-                $pu = (float)$prod['prix_unitaire'];
+                $pu = (float) $prod['prix_unitaire'];
                 $sousTotal = $pu * $qte;
                 $totalTtc += $sousTotal;
 
@@ -1421,7 +1592,7 @@ class CommandeRepository
             }
 
             $this->pdo->prepare("UPDATE Commande SET total_ttc = :tot WHERE id = :id")
-                      ->execute([':tot' => $totalTtc, ':id' => $commandeId]);
+                ->execute([':tot' => $totalTtc, ':id' => $commandeId]);
 
             $this->pdo->commit();
             return ['commande_id' => $commandeId, 'numero' => $numero, 'total_ttc' => $totalTtc];
@@ -1476,7 +1647,7 @@ class CommandeRepository
             {$whereSql}
         ");
         $stmt->execute($params);
-        return (int)$stmt->fetchColumn();
+        return (int) $stmt->fetchColumn();
     }
 
     public function findPaginated(
@@ -1485,8 +1656,7 @@ class CommandeRepository
         string $search = '',
         string $statut = '',
         ?int $userId = null
-    ): array
-    {
+    ): array {
         [$whereSql, $params] = $this->buildOrderWhere($search, $statut, $userId);
         $sql = "
             SELECT
@@ -1523,8 +1693,8 @@ class CommandeRepository
         $lines = [];
         foreach ($items as $item) {
             $lines[] = [
-                'produit_id' => (int)($item['produit_id'] ?? 0),
-                'quantite' => (int)($item['quantite'] ?? 0),
+                'produit_id' => (int) ($item['produit_id'] ?? 0),
+                'quantite' => (int) ($item['quantite'] ?? 0),
             ];
         }
         return $this->createMultipleOrder($clientId, $userId, $lines);
@@ -1616,12 +1786,12 @@ class CommandeRepository
                     WHERE id = :produit_id AND stock >= :quantite
                 ");
                 foreach ($orderLines as $line) {
-                    if ((int)$line['stock'] < (int)$line['quantite']) {
+                    if ((int) $line['stock'] < (int) $line['quantite']) {
                         throw new RuntimeException("Stock insuffisant pour « {$line['libelle']} ».");
                     }
                     $reserveStock->execute([
-                        ':quantite' => (int)$line['quantite'],
-                        ':produit_id' => (int)$line['produit_id'],
+                        ':quantite' => (int) $line['quantite'],
+                        ':produit_id' => (int) $line['produit_id'],
                     ]);
                     if ($reserveStock->rowCount() !== 1) {
                         throw new RuntimeException('Le stock a changé pendant la validation de la commande.');
@@ -1643,8 +1813,8 @@ class CommandeRepository
                 $lines->execute([':commande_id' => $id]);
                 foreach ($lines->fetchAll() as $line) {
                     $restoreStock->execute([
-                        ':quantite' => (int)$line['quantite'],
-                        ':produit_id' => (int)$line['produit_id'],
+                        ':quantite' => (int) $line['quantite'],
+                        ':produit_id' => (int) $line['produit_id'],
                     ]);
                 }
             }
@@ -1684,6 +1854,287 @@ class CommandeRepository
 
         return ['WHERE ' . implode(' AND ', $where), $params];
     }
+
+    public function findById(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare("
+        SELECT *
+        FROM Commande
+        WHERE id = :id AND deleted_at IS NULL
+        LIMIT 1
+    ");
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function isOwnedByUser(int $commandeId, int $userId): bool
+    {
+        $stmt = $this->pdo->prepare("
+        SELECT 1
+        FROM Commande
+        WHERE id = :id AND user_id = :user_id AND deleted_at IS NULL
+        LIMIT 1
+    ");
+        $stmt->execute([
+            ':id' => $commandeId,
+            ':user_id' => $userId,
+        ]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    private function assertOrderEditable(int $commandeId, ?int $userId = null): array
+    {
+        $sql = "SELECT * FROM Commande WHERE id = :id AND deleted_at IS NULL";
+        $params = [':id' => $commandeId];
+        if ($userId !== null) {
+            $sql .= " AND user_id = :user_id";
+            $params[':user_id'] = $userId;
+        }
+        $sql .= " LIMIT 1";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $commande = $stmt->fetch();
+
+        if (!$commande) {
+            throw new RuntimeException("Commande introuvable ou accès refusé.");
+        }
+        if (in_array($commande['statut'], ['LIVREE', 'ANNULEE'], true)) {
+            throw new RuntimeException("Impossible de modifier les lignes d'une commande LIVREE ou ANNULEE.");
+        }
+
+        return $commande;
+    }
+
+    public function recalculateTotalTtc(int $commandeId): float
+    {
+        $stmt = $this->pdo->prepare("
+        SELECT COALESCE(SUM(sous_total), 0)
+        FROM LigneCommande
+        WHERE commande_id = :commande_id
+    ");
+        $stmt->execute([':commande_id' => $commandeId]);
+        $total = (float) $stmt->fetchColumn();
+
+        $upd = $this->pdo->prepare("
+        UPDATE Commande
+        SET total_ttc = :total_ttc
+        WHERE id = :id AND deleted_at IS NULL
+    ");
+        $upd->execute([
+            ':total_ttc' => $total,
+            ':id' => $commandeId,
+        ]);
+
+        return $total;
+    }
+
+    public function addOrIncrementLine(int $commandeId, int $produitId, int $quantite, ?int $userId = null): float
+    {
+        if ($quantite <= 0) {
+            throw new InvalidArgumentException("La quantité doit être supérieure à 0.");
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $commande = $this->assertOrderEditable($commandeId, $userId);
+
+            $prodStmt = $this->pdo->prepare("
+            SELECT id, libelle, prix_unitaire, stock
+            FROM Produit
+            WHERE id = :id AND deleted_at IS NULL
+        ");
+            $prodStmt->execute([':id' => $produitId]);
+            $prod = $prodStmt->fetch();
+            if (!$prod) {
+                throw new RuntimeException("Produit introuvable.");
+            }
+
+            // Si la commande est déjà VALIDEE, le stock a déjà été décrémenté à la validation
+            $shouldAdjustStock = ($commande['statut'] === 'VALIDEE');
+            if ($shouldAdjustStock && (int) $prod['stock'] < $quantite) {
+                throw new RuntimeException("Stock insuffisant pour « {$prod['libelle']} ».");
+            }
+
+            $prixUnitaire = (float) $prod['prix_unitaire'];
+
+            $existingStmt = $this->pdo->prepare("
+            SELECT id, quantite, prix_unitaire
+            FROM LigneCommande
+            WHERE commande_id = :commande_id AND produit_id = :produit_id
+            LIMIT 1
+        ");
+            $existingStmt->execute([
+                ':commande_id' => $commandeId,
+                ':produit_id' => $produitId,
+            ]);
+            $existing = $existingStmt->fetch();
+
+            if ($existing) {
+                $newQty = (int) $existing['quantite'] + $quantite;
+                $puLigne = (float) $existing['prix_unitaire'];
+                $sousTotal = $newQty * $puLigne;
+
+                $updLigne = $this->pdo->prepare("
+                UPDATE LigneCommande
+                SET quantite = :quantite, sous_total = :sous_total
+                WHERE id = :id AND commande_id = :commande_id
+            ");
+                $updLigne->execute([
+                    ':quantite' => $newQty,
+                    ':sous_total' => $sousTotal,
+                    ':id' => (int) $existing['id'],
+                    ':commande_id' => $commandeId,
+                ]);
+            } else {
+                $sousTotal = $quantite * $prixUnitaire;
+                $insLigne = $this->pdo->prepare("
+                INSERT INTO LigneCommande (commande_id, produit_id, quantite, prix_unitaire, sous_total)
+                VALUES (:commande_id, :produit_id, :quantite, :prix_unitaire, :sous_total)
+            ");
+                $insLigne->execute([
+                    ':commande_id' => $commandeId,
+                    ':produit_id' => $produitId,
+                    ':quantite' => $quantite,
+                    ':prix_unitaire' => $prixUnitaire,
+                    ':sous_total' => $sousTotal,
+                ]);
+            }
+
+            if ($shouldAdjustStock) {
+                $this->pdo->prepare("UPDATE Produit SET stock = stock - :qte WHERE id = :pid")
+                    ->execute([':qte' => $quantite, ':pid' => $produitId]);
+            }
+
+            $total = $this->recalculateTotalTtc($commandeId);
+            $this->pdo->commit();
+            return $total;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function updateLineQuantity(int $commandeId, int $ligneId, int $newQuantite, ?int $userId = null): float
+    {
+        if ($newQuantite <= 0) {
+            throw new InvalidArgumentException("La quantité doit être supérieure à 0.");
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $commande = $this->assertOrderEditable($commandeId, $userId);
+
+            $ligneStmt = $this->pdo->prepare("
+            SELECT id, produit_id, quantite, prix_unitaire
+            FROM LigneCommande
+            WHERE id = :ligne_id AND commande_id = :commande_id
+            LIMIT 1
+        ");
+            $ligneStmt->execute([
+                ':ligne_id' => $ligneId,
+                ':commande_id' => $commandeId,
+            ]);
+            $ligne = $ligneStmt->fetch();
+            if (!$ligne) {
+                throw new RuntimeException("Ligne de commande introuvable pour cette commande.");
+            }
+
+            $oldQty = (int) $ligne['quantite'];
+            $diff = $newQuantite - $oldQty; // > 0 : besoin de plus de stock ; < 0 : rendu au stock
+
+            if ($commande['statut'] === 'VALIDEE' && $diff > 0) {
+                $stockStmt = $this->pdo->prepare("
+                UPDATE Produit
+                SET stock = stock - :diff
+                WHERE id = :pid AND deleted_at IS NULL AND stock >= :diff
+            ");
+                $stockStmt->execute([
+                    ':diff' => $diff,
+                    ':pid' => (int) $ligne['produit_id'],
+                ]);
+                if ($stockStmt->rowCount() !== 1) {
+                    throw new RuntimeException("Stock insuffisant pour augmenter la quantité.");
+                }
+            } elseif ($commande['statut'] === 'VALIDEE' && $diff < 0) {
+                $this->pdo->prepare("UPDATE Produit SET stock = stock + :qte WHERE id = :pid")
+                    ->execute([':qte' => abs($diff), ':pid' => (int) $ligne['produit_id']]);
+            }
+
+            $sousTotal = $newQuantite * (float) $ligne['prix_unitaire'];
+            $upd = $this->pdo->prepare("
+            UPDATE LigneCommande
+            SET quantite = :quantite, sous_total = :sous_total
+            WHERE id = :ligne_id AND commande_id = :commande_id
+        ");
+            $upd->execute([
+                ':quantite' => $newQuantite,
+                ':sous_total' => $sousTotal,
+                ':ligne_id' => $ligneId,
+                ':commande_id' => $commandeId,
+            ]);
+
+            $total = $this->recalculateTotalTtc($commandeId);
+            $this->pdo->commit();
+            return $total;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function deleteLine(int $commandeId, int $ligneId, ?int $userId = null): float
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $commande = $this->assertOrderEditable($commandeId, $userId);
+
+            $ligneStmt = $this->pdo->prepare("
+            SELECT id, produit_id, quantite
+            FROM LigneCommande
+            WHERE id = :ligne_id AND commande_id = :commande_id
+            LIMIT 1
+        ");
+            $ligneStmt->execute([
+                ':ligne_id' => $ligneId,
+                ':commande_id' => $commandeId,
+            ]);
+            $ligne = $ligneStmt->fetch();
+            if (!$ligne) {
+                throw new RuntimeException("Ligne de commande introuvable pour cette commande.");
+            }
+
+            $del = $this->pdo->prepare("
+            DELETE FROM LigneCommande
+            WHERE id = :ligne_id AND commande_id = :commande_id
+        ");
+            $del->execute([
+                ':ligne_id' => $ligneId,
+                ':commande_id' => $commandeId,
+            ]);
+
+            if ($commande['statut'] === 'VALIDEE') {
+                $this->pdo->prepare("UPDATE Produit SET stock = stock + :qte WHERE id = :pid")
+                    ->execute([':qte' => (int) $ligne['quantite'], ':pid' => (int) $ligne['produit_id']]);
+            }
+
+            $total = $this->recalculateTotalTtc($commandeId);
+            $this->pdo->commit();
+            return $total;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+
 }
 
 ==================================================
@@ -1979,6 +2430,12 @@ class ProduitRepository
         $stmt = $this->pdo->prepare("UPDATE Produit SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id");
         return $stmt->execute([':id' => $id]);
     }
+
+    public function hardDelete(int $id): bool
+    {
+        $stmt = $this->pdo->prepare("DELETE FROM Produit WHERE id = :id");
+        return $stmt->execute([':id' => $id]);
+    }
 }
 
 ==================================================
@@ -2272,6 +2729,27 @@ Flight::route('GET /produits', function () {
         return;
     }
     ShopController::index();
+});
+Flight::route('POST /commandes/@id/lignes', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::addLine((string)$id);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::updateLine((string)$id, (string)$ligneId);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId/delete', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::deleteLine((string)$id, (string)$ligneId);
+});
+Flight::route('POST /clients/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ClientController::forceDestroy((string)$id);
+});
+
+Flight::route('POST /produits/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ProduitController::forceDestroy((string)$id);
 });
 
 ==================================================
@@ -2839,7 +3317,7 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
+<form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
       <div id="formStatus" class="alert d-none"></div>
       <script src="/js/form-submit.js" defer></script>
 
@@ -2887,6 +3365,8 @@ require __DIR__ . '/../layout/header.php';
     <div class="auth-footer">
       Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
+    <script src="/js/form-submit.js" defer></script>
+<script src="/js/validation-ajax.js" defer></script>
   </div>
 </div>
 
@@ -2930,7 +3410,9 @@ FICHIER : ./app/views/clients/delete.php
 FICHIER : ./app/views/clients/form.php
 ==================================================
 <?php
-function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+}
 function err($errors, $k) { return $errors[$k] ?? ''; }
 
 $isEdit = ($mode === 'edit');
@@ -2938,92 +3420,12 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
 
 require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title><?= $isEdit ? 'Modifier un client' : 'Nouveau client' ?></title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="row justify-content-center">
-    <div class="col-md-7">
-      <div class="card">
-        <div class="card-header">
-          <h1 class="h4 mb-0"><?= $isEdit ? 'Modifier le client #' . (int)$clientId : 'Ajouter un client' ?></h1>
-        </div>
-        <div class="card-body">
-          <form method="post" action="<?= e($action) ?>" novalidate data-disable-on-submit>
-            <div class="mb-3">
-              <label for="nom" class="form-label">Nom / Raison sociale *</label>
-              <input id="nom" name="nom" class="form-control <?= err($errors, 'nom') ? 'is-invalid' : '' ?>" value="<?= e($values['nom']) ?>">
-              <div class="invalid-feedback"><?= e(err($errors, 'nom')) ?></div>
-            </div>
 
-<style>
-  .client-form-wrapper {
-    max-width: 680px;
-    margin: 1.5rem auto;
-  }
-
-  .client-form-header {
-    border-bottom: 1px solid #e2e8f0;
-    padding-bottom: 0.9rem;
-    margin-bottom: 1.25rem;
-  }
-
-  .client-form-header h1 {
-    font-size: 1.25rem;
-    margin: 0 0 0.25rem 0;
-    color: var(--kibo-dark);
-  }
-
-  .client-form-subtitle {
-    margin: 0;
-    font-size: 0.9rem;
-    color: var(--kibo-muted);
-  }
-
-  .client-field {
-    margin-bottom: 1rem;
-  }
-
-  .client-label {
-    display: block;
-    font-size: 0.9rem;
-    font-weight: 500;
-    margin-bottom: 0.35rem;
-    color: var(--kibo-dark);
-  }
-
-  .client-input {
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  .client-input.is-invalid {
-    border-color: #dc2626;
-  }
-
-  .client-error {
-    display: block;
-    font-size: 0.82rem;
-    color: #dc2626;
-    margin-top: 0.25rem;
-  }
-
-  .client-form-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
-    padding-top: 1rem;
-    border-top: 1px solid #e2e8f0;
-    flex-wrap: wrap;
-  }
-</style>
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Accueil</a> &rsaquo;
+  <a href="/clients">Clients</a> &rsaquo;
+  <span><?= $isEdit ? 'Modifier client #' . (int)$clientId : 'Nouveau client' ?></span>
+</nav>
 
 <div class="client-form-wrapper">
   <div class="kibo-card" style="padding: 1.5rem;">
@@ -3034,86 +3436,46 @@ require __DIR__ . '/../layout/header.php';
       </p>
     </div>
 
-    <form method="post" action="<?= e($action) ?>" novalidate>
+    <form method="post" action="<?= e($action) ?>" novalidate data-disable-on-submit>
       <div class="client-field">
         <label for="nom" class="client-label">Nom / Raison sociale *</label>
-        <input
-          id="nom"
-          name="nom"
-          class="form-control-kibo client-input <?= err($errors, 'nom') ? 'is-invalid' : '' ?>"
-          value="<?= e($values['nom'] ?? '') ?>"
-        >
-        <?php if (err($errors, 'nom')): ?>
-          <div class="client-error"><?= e(err($errors, 'nom')) ?></div>
-        <?php endif; ?>
+        <input id="nom" name="nom" class="form-control-kibo client-input <?= err($errors, 'nom') ? 'is-invalid' : '' ?>" value="<?= e($values['nom'] ?? '') ?>">
+        <?php if (err($errors, 'nom')): ?><div class="client-error"><?= e(err($errors, 'nom')) ?></div><?php endif; ?>
       </div>
 
       <div class="client-field">
         <label for="prenom" class="client-label">Prénom</label>
-        <input
-          id="prenom"
-          name="prenom"
-          class="form-control-kibo client-input <?= err($errors, 'prenom') ? 'is-invalid' : '' ?>"
-          value="<?= e($values['prenom'] ?? '') ?>"
-        >
-        <?php if (err($errors, 'prenom')): ?>
-          <div class="client-error"><?= e(err($errors, 'prenom')) ?></div>
-        <?php endif; ?>
+        <input id="prenom" name="prenom" class="form-control-kibo client-input <?= err($errors, 'prenom') ? 'is-invalid' : '' ?>" value="<?= e($values['prenom'] ?? '') ?>">
+        <?php if (err($errors, 'prenom')): ?><div class="client-error"><?= e(err($errors, 'prenom')) ?></div><?php endif; ?>
       </div>
 
       <div class="client-field">
         <label for="type_client_id" class="client-label">Type de client *</label>
-        <select
-          id="type_client_id"
-          name="type_client_id"
-          class="form-control-kibo client-input <?= err($errors, 'type_client_id') ? 'is-invalid' : '' ?>"
-        >
+        <select id="type_client_id" name="type_client_id" class="form-control-kibo client-input <?= err($errors, 'type_client_id') ? 'is-invalid' : '' ?>">
           <?php foreach ($types as $t): ?>
             <option value="<?= (int)$t['id'] ?>" <?= ((int)($values['type_client_id'] ?? 0) === (int)$t['id']) ? 'selected' : '' ?>>
               <?= e($t['libelle']) ?>
             </option>
           <?php endforeach; ?>
         </select>
-        <?php if (err($errors, 'type_client_id')): ?>
-          <div class="client-error"><?= e(err($errors, 'type_client_id')) ?></div>
-        <?php endif; ?>
+        <?php if (err($errors, 'type_client_id')): ?><div class="client-error"><?= e(err($errors, 'type_client_id')) ?></div><?php endif; ?>
       </div>
 
       <div class="client-field">
         <label for="telephone" class="client-label">Téléphone</label>
-        <input
-          id="telephone"
-          name="telephone"
-          class="form-control-kibo client-input <?= err($errors, 'telephone') ? 'is-invalid' : '' ?>"
-          value="<?= e($values['telephone'] ?? '') ?>"
-        >
-        <?php if (err($errors, 'telephone')): ?>
-          <div class="client-error"><?= e(err($errors, 'telephone')) ?></div>
-        <?php endif; ?>
+        <input id="telephone" name="telephone" class="form-control-kibo client-input <?= err($errors, 'telephone') ? 'is-invalid' : '' ?>" value="<?= e($values['telephone'] ?? '') ?>">
+        <?php if (err($errors, 'telephone')): ?><div class="client-error"><?= e(err($errors, 'telephone')) ?></div><?php endif; ?>
       </div>
 
       <div class="client-field">
         <label for="email" class="client-label">Email</label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          class="form-control-kibo client-input <?= err($errors, 'email') ? 'is-invalid' : '' ?>"
-          value="<?= e($values['email'] ?? '') ?>"
-        >
-        <?php if (err($errors, 'email')): ?>
-          <div class="client-error"><?= e(err($errors, 'email')) ?></div>
-        <?php endif; ?>
+        <input id="email" name="email" type="email" class="form-control-kibo client-input <?= err($errors, 'email') ? 'is-invalid' : '' ?>" value="<?= e($values['email'] ?? '') ?>">
+        <?php if (err($errors, 'email')): ?><div class="client-error"><?= e(err($errors, 'email')) ?></div><?php endif; ?>
       </div>
 
       <div class="client-field">
         <label for="adresse" class="client-label">Adresse</label>
-        <textarea
-          id="adresse"
-          name="adresse"
-          rows="2"
-          class="form-control-kibo client-input"
-        ><?= e($values['adresse'] ?? '') ?></textarea>
+        <textarea id="adresse" name="adresse" rows="2" class="form-control-kibo client-input"><?= e($values['adresse'] ?? '') ?></textarea>
       </div>
 
       <div class="client-form-actions">
@@ -3125,15 +3487,8 @@ require __DIR__ . '/../layout/header.php';
     </form>
   </div>
 </div>
-<<<<<<< HEAD
-<script src="/js/form-submit.js" defer></script>
-</body>
-</html>
-=======
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
->>>>>>> bc1fb08f6a9d399870a5341fadbd540907e5bc00
-
 
 ==================================================
 FICHIER : ./app/views/clients/index.php
@@ -3471,6 +3826,11 @@ require __DIR__ . '/../layout/header.php';
     font-size: 0.92rem;
   }
 </style>
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Accueil</a> &rsaquo;
+  <a href="/clients">Clients</a> &rsaquo;
+  <span><?= e($client['nom']) ?> <?= e($client['prenom']) ?></span>
+</nav>
 
 <div class="kibo-toolbar">
   <div>
@@ -3730,6 +4090,12 @@ FICHIER : ./app/views/commandes/show.php
 ==================================================
 <?php require __DIR__ . '/../layout/header.php'; ?>
 
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Accueil</a> &rsaquo;
+  <a href="/commandes">Commandes</a> &rsaquo;
+  <span><?= e($commande['numero_commande']) ?></span>
+</nav>
+
 <div class="kibo-toolbar">
   <div>
     <h1 style="font-size:1.35rem; margin:0;">Commande <?= e($commande['numero_commande']) ?></h1>
@@ -3739,14 +4105,17 @@ FICHIER : ./app/views/commandes/show.php
 </div>
 
 <?php if (!empty($flash)): ?>
-  <div class="kibo-card" role="status"><?= e($flash['message']) ?></div>
+  <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+  <div class="kibo-card" role="status" style="background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border-color:<?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+    <?= e($flash['message']) ?>
+  </div>
 <?php endif; ?>
 
 <section class="kibo-card" aria-labelledby="order-customer-heading">
   <h2 id="order-customer-heading">Client</h2>
-  <p><?= e(trim($commande['client_prenom'] . ' ' . $commande['client_nom'])) ?></p>
+  <p><?= e(trim(($commande['client_prenom'] ?? '') . ' ' . $commande['client_nom'])) ?></p>
   <?php if (!empty($commande['user_nom'])): ?>
-    <p>Commande saisie par <?= e(trim($commande['user_prenom'] . ' ' . $commande['user_nom'])) ?></p>
+    <p>Commande saisie par <?= e(trim(($commande['user_prenom'] ?? '') . ' ' . $commande['user_nom'])) ?></p>
   <?php endif; ?>
 </section>
 
@@ -3758,23 +4127,90 @@ FICHIER : ./app/views/commandes/show.php
     <div style="overflow-x:auto;">
       <table class="kibo-table">
         <thead>
-          <tr><th>Référence</th><th>Article</th><th>Quantité</th><th>Prix unitaire</th><th>Sous-total</th></tr>
+          <tr>
+            <th>Référence</th>
+            <th>Article</th>
+            <th>Quantité</th>
+            <th>Prix unitaire</th>
+            <th>Sous-total</th>
+            <?php if (!empty($canEditLines)): ?>
+              <th>Actions</th>
+            <?php endif; ?>
+          </tr>
         </thead>
         <tbody>
         <?php foreach ($lignes as $ligne): ?>
           <tr>
             <td><?= e($ligne['reference']) ?></td>
             <td><?= e($ligne['produit_libelle']) ?></td>
-            <td><?= (int)$ligne['quantite'] ?></td>
+            <td>
+              <?php if (!empty($canEditLines)): ?>
+                <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/lignes/<?= (int)$ligne['id'] ?>"
+                      data-disable-on-submit style="display:flex; gap:0.4rem; align-items:center;">
+                  <input type="number" name="quantite" min="1" value="<?= (int)$ligne['quantite'] ?>"
+                         class="form-control-kibo" style="width:80px; padding:0.35rem 0.5rem;" required>
+                  <button type="submit" class="btn-kibo btn-kibo-outline" style="padding:0.35rem 0.65rem; font-size:0.82rem;">
+                    Mettre à jour
+                  </button>
+                </form>
+              <?php else: ?>
+                <?= (int)$ligne['quantite'] ?>
+              <?php endif; ?>
+            </td>
             <td><?= number_format((float)$ligne['prix_unitaire'], 0, ',', ' ') ?> Ar</td>
             <td><?= number_format((float)$ligne['sous_total'], 0, ',', ' ') ?> Ar</td>
+            <?php if (!empty($canEditLines)): ?>
+              <td>
+                <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/lignes/<?= (int)$ligne['id'] ?>/delete"
+                      data-disable-on-submit
+                      onsubmit="return confirm('Supprimer cette ligne de commande ?');">
+                  <button type="submit" class="btn-kibo btn-kibo-primary" style="padding:0.35rem 0.65rem; font-size:0.82rem;">
+                    Supprimer
+                  </button>
+                </form>
+              </td>
+            <?php endif; ?>
           </tr>
         <?php endforeach; ?>
         </tbody>
         <tfoot>
-          <tr><th colspan="4" style="text-align:right;">Total TTC</th><th><?= number_format((float)$commande['total_ttc'], 0, ',', ' ') ?> Ar</th></tr>
+          <tr>
+            <th colspan="4" style="text-align:right;">Total TTC</th>
+            <th><?= number_format((float)$commande['total_ttc'], 0, ',', ' ') ?> Ar</th>
+            <?php if (!empty($canEditLines)): ?>
+              <th></th>
+            <?php endif; ?>
+          </tr>
         </tfoot>
       </table>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!empty($canEditLines)): ?>
+    <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--kibo-border);">
+      <h3 style="font-size:1rem; margin-bottom:0.65rem;">➕ Ajouter un article à la commande</h3>
+      <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/lignes"
+            data-disable-on-submit
+            style="display:grid; grid-template-columns:2fr 120px auto; gap:0.65rem; align-items:end;">
+        <div>
+          <label for="add_produit_id" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Produit *</label>
+          <select id="add_produit_id" name="produit_id" class="form-control-kibo" required>
+            <option value="">-- Choisir un produit --</option>
+            <?php foreach ($produits as $prod): ?>
+              <option value="<?= (int)$prod['id'] ?>" <?= (int)$prod['stock'] <= 0 ? 'disabled' : '' ?>>
+                [<?= e($prod['reference']) ?>] <?= e($prod['libelle']) ?> — <?= number_format((float)$prod['prix_unitaire'], 0, ',', ' ') ?> Ar (stock : <?= (int)$prod['stock'] ?>)
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div>
+          <label for="add_quantite" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Quantité *</label>
+          <input id="add_quantite" type="number" name="quantite" min="1" value="1" class="form-control-kibo" required>
+        </div>
+        <div>
+          <button type="submit" class="btn-kibo btn-kibo-success">Ajouter la ligne</button>
+        </div>
+      </form>
     </div>
   <?php endif; ?>
 </section>
@@ -3804,7 +4240,6 @@ FICHIER : ./app/views/commandes/show.php
 <?php endif; ?>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
-
 
 ==================================================
 FICHIER : ./app/views/dashboard/index.php
@@ -4563,6 +4998,12 @@ FICHIER : ./app/views/produits/manage.php
 FICHIER : ./app/views/produits/show.php
 ==================================================
 <?php require __DIR__ . '/../layout/header.php'; ?>
+
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Catalogue</a> &rsaquo;
+  <span><?= e($produit['categorie_libelle']) ?></span> &rsaquo;
+  <span><?= e($produit['libelle']) ?></span>
+</nav>
 
 <div class="kibo-toolbar">
   <div>
@@ -6010,9 +6451,12 @@ document.querySelectorAll('form[data-debounced-search]').forEach((form) => {
 FICHIER : ./public/js/form-submit.js
 ==================================================
 document.querySelectorAll('form[data-disable-on-submit]').forEach((form) => {
-  form.addEventListener('submit', () => {
+  form.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
     form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
-      button.dataset.originalLabel = button.tagName === 'INPUT' ? button.value : button.textContent;
+      if (!button.dataset.originalLabel) {
+        button.dataset.originalLabel = button.tagName === 'INPUT' ? button.value : button.textContent;
+      }
       button.disabled = true;
       if (button.tagName === 'INPUT') {
         button.value = 'Envoi en cours…';
@@ -6023,8 +6467,8 @@ document.querySelectorAll('form[data-disable-on-submit]').forEach((form) => {
   });
 });
 
-window.addEventListener('pageshow', () => {
-  document.querySelectorAll('form[data-disable-on-submit] button[type="submit"], form[data-disable-on-submit] input[type="submit"]').forEach((button) => {
+function restoreSubmitButtons(root = document) {
+  root.querySelectorAll('form[data-disable-on-submit] button[type="submit"], form[data-disable-on-submit] input[type="submit"]').forEach((button) => {
     button.disabled = false;
     if (button.dataset.originalLabel) {
       if (button.tagName === 'INPUT') {
@@ -6034,8 +6478,10 @@ window.addEventListener('pageshow', () => {
       }
     }
   });
-});
+}
 
+window.addEventListener('pageshow', () => restoreSubmitButtons());
+window.addEventListener('kibo:enable-submit', (e) => restoreSubmitButtons(e.target || document));
 
 ==================================================
 FICHIER : ./public/js/shop-cart.js
@@ -6256,7 +6702,7 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.keys(map).forEach((k) => {
       const input = document.querySelector(map[k].input);
       const err = document.querySelector(map[k].err);
-      input.classList.remove("is-invalid", "is-valid");
+      if (input) input.classList.remove("is-invalid", "is-valid");
       if (err) err.textContent = "";
     });
     setStatus(null, "");
@@ -6264,7 +6710,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyServerResult(data) {
     if (data.values && data.values.telephone) {
-      document.querySelector("#telephone").value = data.values.telephone;
+      const telInput = document.querySelector("#telephone");
+      if (telInput) telInput.value = data.values.telephone;
     }
 
     Object.keys(map).forEach((k) => {
@@ -6272,15 +6719,16 @@ document.addEventListener("DOMContentLoaded", () => {
       const err = document.querySelector(map[k].err);
       const msg = (data.errors && data.errors[k]) ? data.errors[k] : "";
 
-      if (msg) {
-        input.classList.add("is-invalid");
-        input.classList.remove("is-valid");
-        if (err) err.textContent = msg;
-      } else {
-        input.classList.remove("is-invalid");
-        input.classList.add("is-valid");
-        if (err) err.textContent = "";
+      if (input) {
+        if (msg) {
+          input.classList.add("is-invalid");
+          input.classList.remove("is-valid");
+        } else {
+          input.classList.remove("is-invalid");
+          input.classList.add("is-valid");
+        }
       }
+      if (err) err.textContent = msg;
     });
 
     if (data.errors && data.errors._global) {
@@ -6303,23 +6751,41 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     clearFeedback();
 
+    const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+    if (submitBtn) {
+      if (!submitBtn.dataset.originalLabel) {
+        submitBtn.dataset.originalLabel = submitBtn.tagName === "INPUT" ? submitBtn.value : submitBtn.textContent;
+      }
+      submitBtn.disabled = true;
+      if (submitBtn.tagName === "INPUT") submitBtn.value = "Validation…";
+      else submitBtn.textContent = "Validation…";
+    }
+
     try {
       const data = await callValidate();
       applyServerResult(data);
 
       if (data.ok) {
         setStatus("success", "Validation OK ✅ Envoi en cours...");
-        form.submit();
+        if (submitBtn) {
+          if (submitBtn.tagName === "INPUT") submitBtn.value = "Envoi en cours…";
+          else submitBtn.textContent = "Envoi en cours…";
+        }
+        HTMLFormElement.prototype.submit.call(form);
       } else {
         setStatus("danger", "Veuillez corriger les erreurs.");
+        form.dispatchEvent(new CustomEvent("kibo:enable-submit", { bubbles: true }));
       }
     } catch (err) {
       setStatus("warning", err.message || "Une erreur est survenue.");
+      form.dispatchEvent(new CustomEvent("kibo:enable-submit", { bubbles: true }));
     }
   });
 
   Object.keys(map).forEach((k) => {
-    document.querySelector(map[k].input).addEventListener("blur", async () => {
+    const el = document.querySelector(map[k].input);
+    if (!el) return;
+    el.addEventListener("blur", async () => {
       try {
         const data = await callValidate();
         applyServerResult(data);
@@ -6327,7 +6793,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 });
-
 
 ==================================================
 FICHIER : ./README.md
@@ -6627,16 +7092,67 @@ FICHIER : ./source.txt
 
 
 ==================================================
+FICHIER : ./test/cookies_emp.txt
+==================================================
+# Netscape HTTP Cookie File
+# https://curl.se/docs/http-cookies.html
+# This file was generated by libcurl! Edit at your own risk.
+
+localhost	FALSE	/	FALSE	0	PHPSESSID	qb9a0l3447jn7u5m425vclkrk9
+
+
+==================================================
+FICHIER : ./test/test.sh
+==================================================
+# 1. Connexion avec employe@papeterie.mg (user_id = 3, mot de passe = password)
+curl -i -c cookies_emp.txt -X POST http://localhost:8000/login \
+  -d "email=employe@papeterie.mg&password=password"
+
+# Test 1 — Consultation GET /commandes/2 (commande appartenant à user_id = 2)
+# Attendu : HTTP/1.1 404 Not Found
+curl -i -b cookies_emp.txt http://localhost:8000/commandes/2
+
+# Test 2 — Modification / suppression sur la commande d'un autre utilisateur (id = 2, ligne id = 3)
+# Attendu : HTTP/1.1 403 Forbidden
+curl -i -b cookies_emp.txt -X POST http://localhost:8000/commandes/2/lignes/3 -d "quantite=10"
+curl -i -b cookies_emp.txt -X POST http://localhost:8000/commandes/2/lignes/3/delete
+
+# Vérification SQLite : total_ttc de commande id=2 inchangé (140000) et ligne id=3 intacte (quantite=5)
+sqlite3 ../database/papeterie.sqlite "SELECT id, numero_commande, user_id, statut, total_ttc FROM Commande WHERE id = 2;"
+sqlite3 ../database/papeterie.sqlite "SELECT id, commande_id, produit_id, quantite, sous_total FROM LigneCommande WHERE id = 3;"
+
+# Test 3 — Modification sur sa propre commande (CMD-2026-0001, id = 1, user_id = 3, ligne id = 1)
+# Exemple : passer la quantité de la ligne 1 (PAP-001 à 4500 Ar) de 2 à 4 -> sous_total = 18000, total_ttc = 18000 + 4500 = 22500
+curl -i -b cookies_emp.txt -X POST http://localhost:8000/commandes/1/lignes/1 -d "quantite=4"
+
+# Vérification SQLite après Test 3
+sqlite3 ../database/papeterie.sqlite "SELECT id, commande_id, produit_id, quantite, sous_total FROM LigneCommande WHERE commande_id = 1;"
+sqlite3 ../database/papeterie.sqlite "SELECT id, numero_commande, total_ttc FROM Commande WHERE id = 1;"
+
+==================================================
 FICHIER : ./To do/To do.md
 ==================================================
-# To do liste
+---
 
-## Inscription
+### Partage des tâches restantes entre les 2 personnes (ETU 1 & ETU 2)
 
-- [ ] droit : visiteur
-- [ ] route : GET ; /login
-- [ ] Controlleur :  AuthController.php
-- [ ] Table : Users , Role
+Voici une répartition équilibrée des tâches restantes pour finaliser le projet et réussir l'étape 10 :
+
+#### Membre 1 — ETU004367 (Backend, logique métier & intégration)
+* **Contrôle d'appartenance des commandes :** vérifier si un `Utilisateur` peut modifier/consulter uniquement ses commandes (et bloquer toute modification de lignes d'une commande qui ne lui appartient pas).
+* **Suppression définitive (si prévue) :** décider et implémenter la suppression définitive réservée à l'`Administrateur` (ou documenter formellement le choix de conservation via `deleted_at` avec l'enseignant).
+* **Uniformisation des chemins d'assets & JS :** harmoniser les liens CSS/JS (`/css/...`, `/js/...` vs `/flight-mvc-validation-skeleton/public/...`) dans les vues (`login.php`, `register.php`, `clients/*`, `commandes/*`, `errors/*`) et vérifier l'exécution de `validation-ajax.js` et `form-submit.js`.
+* **Fil d'Ariane & retours UI :** ajouter un fil d'Ariane simple sur les écrans de détail et de formulaire (`clients/show`, `clients/form`, `produits/show`, `commandes/show`).
+
+#### Membre 2 — ETU004085 (Documentation, tests, qualité visuelle & démo)
+* **Mise à jour du `README.md` :** écrire les instructions d'installation, de lancement (`php -S` ou configuration Apache/`.htaccess`), d'initialisation SQLite (`schema.sql` + `seed.sql`) et la liste des comptes de démonstration.
+* **Documentation & maquettes (Étapes 8, 9 et 10) :** ajouter au dépôt les maquettes/captures d'écran, la charte graphique synthétique et compléter la note de recherche avec les sources.
+* **Campagne de tests :**
+  * Tester la non-modification du rôle depuis `/profile`.
+  * Tester le bouton « retour » du navigateur et le rafraîchissement sur les formulaires/listes.
+  * Vérifier le contraste des textes et tester le parcours « prendre une commande » avec une personne extérieure au binôme.
+  * Mesurer le temps de requête/filtrage sur un volume important de lignes (ex. 10 000 lignes) si demandé.
+* **Préparation de la démonstration :** dérouler le scénario complet des 8 étapes de l'Étape 10 à deux et vérifier l'état propre du dépôt Git.
 
 ==================================================
 FICHIER : ./vendor
