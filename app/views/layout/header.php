@@ -42,7 +42,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
     </div>
 
     <!-- Barre de recherche globale -->
-    <form method="get" action="<?= $baseUrl ?>/" class="kibo-search">
+    <form method="get" action="<?= $baseUrl ?>/" class="kibo-search" data-debounced-search>
       <input type="text" name="q" id="globalSearchInput" placeholder="Rechercher cahier, ramette A4, stylo, référence..." value="<?= e($_GET['q'] ?? '') ?>">
       <?php if (!empty($_GET['categorie_id'])): ?>
         <input type="hidden" name="categorie_id" value="<?= (int)$_GET['categorie_id'] ?>">
@@ -60,6 +60,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
         <a href="<?= $baseUrl ?>/login" class="btn-kibo btn-kibo-outline">Connexion</a>
         <a href="<?= $baseUrl ?>/register" class="btn-kibo btn-kibo-primary">Inscription</a>
       <?php else: ?>
+        <a href="<?= $baseUrl ?>/profile" class="btn-kibo btn-kibo-outline">Mon profil</a>
         <a href="<?= $baseUrl ?>/logout" class="btn-kibo btn-kibo-outline">Déconnexion</a>
       <?php endif; ?>
 

@@ -20,7 +20,7 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
           <h1 class="h4 mb-0"><?= $isEdit ? 'Modifier le client #' . (int)$clientId : 'Ajouter un client' ?></h1>
         </div>
         <div class="card-body">
-          <form method="post" action="<?= e($action) ?>" novalidate>
+          <form method="post" action="<?= e($action) ?>" novalidate data-disable-on-submit>
             <div class="mb-3">
               <label for="nom" class="form-label">Nom / Raison sociale *</label>
               <input id="nom" name="nom" class="form-control <?= err($errors, 'nom') ? 'is-invalid' : '' ?>" value="<?= e($values['nom']) ?>">
@@ -72,5 +72,6 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>

@@ -147,6 +147,7 @@ class AuthController {
       Flight::redirect('/');
     }else{
       Flight::render('auth/login', [
+        'email' => $email,
         'error' => 'Vous n avez pas de profil',
         'flash' => null,
       ]);

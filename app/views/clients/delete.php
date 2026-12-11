@@ -14,7 +14,7 @@
         <div class="card-header bg-danger text-white">Confirmation de suppression</div>
         <div class="card-body">
           <p>Voulez-vous vraiment supprimer le client <strong><?= e($client['nom']) ?> <?= e($client['prenom']) ?></strong> ?</p>
-          <form method="post" action="/clients/<?= (int)$client['id'] ?>/delete" class="d-flex justify-content-end gap-2">
+          <form method="post" action="/clients/<?= (int)$client['id'] ?>/delete" class="d-flex justify-content-end gap-2" data-disable-on-submit>
             <a href="/clients/<?= (int)$client['id'] ?>" class="btn btn-secondary">Annuler</a>
             <button type="submit" class="btn btn-danger">Confirmer la suppression</button>
           </form>
@@ -23,5 +23,6 @@
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>

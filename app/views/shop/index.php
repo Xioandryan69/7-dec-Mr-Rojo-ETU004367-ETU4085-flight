@@ -72,7 +72,7 @@
                     </div>
 
                     <div class="product-cat"><?= e($p['categorie_libelle']) ?></div>
-                    <h2 class="product-title"><?= e($p['libelle']) ?></h2>
+                    <h2 class="product-title"><a href="/produits/<?= (int)$p['id'] ?>"><?= e($p['libelle']) ?></a></h2>
                     <p class="product-desc"><?= e($p['description'] ?: 'Article de papeterie standard.') ?></p>
                 </div>
 

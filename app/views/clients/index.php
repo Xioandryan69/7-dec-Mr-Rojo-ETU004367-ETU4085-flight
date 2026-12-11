@@ -23,7 +23,7 @@ function pageUrl($p, $search, $typeId) {
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/clients" class="row g-2 mb-4">
+  <form method="get" action="/clients" class="row g-2 mb-4" data-debounced-search>
     <div class="col-md-6">
       <input type="text" name="q" class="form-control" placeholder="Rechercher par nom, prénom, email ou téléphone..." value="<?= e($search) ?>">
     </div>
@@ -97,5 +97,6 @@ function pageUrl($p, $search, $typeId) {
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>

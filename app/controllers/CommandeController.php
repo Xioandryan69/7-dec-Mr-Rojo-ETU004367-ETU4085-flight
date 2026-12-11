@@ -11,13 +11,15 @@ class CommandeController
         $statut = trim((string)($req->query->statut ?? ''));
         $page = max(1, (int)($req->query->page ?? 1));
         $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
+        $user = AuthService::currentUser();
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
 
-        $total = $repo->countFiltered($search, $statut);
+        $total = $repo->countFiltered($search, $statut, $userId);
         $totalPages = max(1, (int)ceil($total / $perPage));
         $page = min($page, $totalPages);
         $offset = ($page - 1) * $perPage;
 
-        $commandes = $repo->findPaginated($perPage, $offset, $search, $statut);
+        $commandes = $repo->findPaginated($perPage, $offset, $search, $statut, $userId);
         $flash = $_SESSION['flash'] ?? null;
         unset($_SESSION['flash']);
 
@@ -30,7 +32,44 @@ class CommandeController
             'total' => $total,
             'flash' => $flash,
             'role' => AuthService::roleName(),
+            'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
         ]);
+    }
+
+    public static function show(string $id): void
+    {
+        $user = AuthService::currentUser();
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
+        $order = (new CommandeRepository(Flight::db()))->findDetailedOrder((int)$id, $userId);
+
+        if ($order === null) {
+            Flight::notFound();
+            return;
+        }
+
+        Flight::render('commandes/show', [
+            'commande' => $order['commande'],
+            'lignes' => $order['lignes'],
+            'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
+            'flash' => $_SESSION['flash'] ?? null,
+        ]);
+        unset($_SESSION['flash']);
+    }
+
+    public static function updateStatus(string $id): void
+    {
+        $status = trim((string)(Flight::request()->data->statut ?? ''));
+        try {
+            (new CommandeRepository(Flight::db()))->changeStatus((int)$id, $status);
+            $_SESSION['flash'] = [
+                'type' => 'success',
+                'message' => 'Le statut de la commande a été mis à jour.',
+            ];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int)$id);
     }
 
     public static function createForm(): void

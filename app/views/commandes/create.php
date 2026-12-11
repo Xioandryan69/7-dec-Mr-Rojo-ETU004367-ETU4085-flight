@@ -17,7 +17,7 @@
             <div class="alert alert-danger"><?= e($error) ?></div>
           <?php endif; ?>
 
-          <form method="post" action="/commandes">
+          <form method="post" action="/commandes" data-disable-on-submit>
             <div class="mb-3">
               <label for="client_id" class="form-label">Client *</label>
               <select id="client_id" name="client_id" class="form-select" required>
@@ -59,5 +59,6 @@
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>

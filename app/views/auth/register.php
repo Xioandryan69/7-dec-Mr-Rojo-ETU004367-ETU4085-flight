@@ -1,13 +1,10 @@
 <?php
-function e($v)
-{
-  return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 }
-function cls_invalid($errors, $field)
-{
-  return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
+function cls_invalid($errors, $field) {
+    return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
 }
-
 require __DIR__ . '/../layout/header.php';
 ?>
 
@@ -108,8 +105,9 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-    <form id="registerForm" method="post" action="/register" novalidate>
+    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
       <div id="formStatus" class="alert d-none"></div>
+      <script src="/js/form-submit.js" defer></script>
 
       <div class="auth-field">
         <label for="nom" class="auth-label">Nom</label>

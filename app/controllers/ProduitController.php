@@ -1,6 +1,27 @@
 <?php
 class ProduitController
 {
+    public static function show(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $produit = $repo->findById((int)$id);
+        if ($produit === null) {
+            Flight::notFound();
+            return;
+        }
+
+        $images = (new ImageProduitRepository(Flight::db()))->findByProduitId(
+            (int)$produit['id'],
+            $produit
+        );
+
+        Flight::render('produits/show', [
+            'pageTitle' => $produit['libelle'] . ' — Papeterie',
+            'produit' => $produit,
+            'images' => $images,
+        ]);
+    }
+
     public static function manage(): void
     {
         $repo = new ProduitRepository(Flight::db());
@@ -17,24 +38,9 @@ class ProduitController
         unset($_SESSION['flash']);
     }
 
-    public static function store(): void
-    {
-        $repo = new ProduitRepository(Flight::db());
-        $data = (array)Flight::request()->data->getData();
-        $repo->create($data);
-        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article ajouté au catalogue.'];
-        Flight::redirect('/produits/manage');
-    }
 
-    public static function update(string $id): void
-    {
-        $repo = new ProduitRepository(Flight::db());
-        $data = (array)Flight::request()->data->getData();
-        $user = AuthService::currentUser();
-        $repo->update((int)$id, $data, $user['id'] ?? null);
-        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
-        Flight::redirect('/produits/manage');
-    }
+
+
 
     public static function destroy(string $id): void
     {
@@ -96,5 +102,58 @@ class ProduitController
         $imgRepo->deleteImage((int)$imageId, (int)$id);
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Image supprimée.'];
         Flight::redirect('/produits/manage?edit=' . (int)$id);
+    }
+
+    public static function store(): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+
+        $ref = trim((string)($data['reference'] ?? ''));
+        $lib = trim((string)($data['libelle'] ?? ''));
+        $prix = (float)($data['prix_unitaire'] ?? -1);
+        $stock = (int)($data['stock'] ?? -1);
+        $catId = (int)($data['categorie_id'] ?? 0);
+
+        if ($ref === '' || mb_strlen($lib) < 2 || $prix < 0 || $stock < 0 || $catId <= 0) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Données produit invalides (référence, libellé >= 2 car., prix >= 0, stock >= 0 et catégorie requis).'];
+            Flight::redirect('/produits/manage');
+            return;
+        }
+
+        try {
+            $repo->create($data);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article ajouté au catalogue.'];
+        } catch (Throwable $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Erreur lors de l’ajout (référence déjà existante ou catégorie invalide).'];
+        }
+        Flight::redirect('/produits/manage');
+    }
+
+    public static function update(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+        $user = AuthService::currentUser();
+
+        $ref = trim((string)($data['reference'] ?? ''));
+        $lib = trim((string)($data['libelle'] ?? ''));
+        $prix = (float)($data['prix_unitaire'] ?? -1);
+        $stock = (int)($data['stock'] ?? -1);
+        $catId = (int)($data['categorie_id'] ?? 0);
+
+        if ($ref === '' || mb_strlen($lib) < 2 || $prix < 0 || $stock < 0 || $catId <= 0) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Données produit invalides.'];
+            Flight::redirect('/produits/manage?edit=' . (int)$id);
+            return;
+        }
+
+        try {
+            $repo->update((int)$id, $data, $user['id'] ?? null);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
+        } catch (Throwable $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Erreur lors de la mise à jour (référence déjà utilisée ?).'];
+        }
+        Flight::redirect('/produits/manage');
     }
 }

@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 10:53:47 EAT
+Date : ven. 11 déc. 2026 11:22:53 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -187,6 +187,7 @@ class AuthController {
       Flight::redirect('/');
     }else{
       Flight::render('auth/login', [
+        'email' => $email,
         'error' => 'Vous n avez pas de profil',
         'flash' => null,
       ]);
@@ -426,13 +427,15 @@ class CommandeController
         $statut = trim((string)($req->query->statut ?? ''));
         $page = max(1, (int)($req->query->page ?? 1));
         $perPage = defined('PER_PAGE') ? PER_PAGE : 5;
+        $user = AuthService::currentUser();
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
 
-        $total = $repo->countFiltered($search, $statut);
+        $total = $repo->countFiltered($search, $statut, $userId);
         $totalPages = max(1, (int)ceil($total / $perPage));
         $page = min($page, $totalPages);
         $offset = ($page - 1) * $perPage;
 
-        $commandes = $repo->findPaginated($perPage, $offset, $search, $statut);
+        $commandes = $repo->findPaginated($perPage, $offset, $search, $statut, $userId);
         $flash = $_SESSION['flash'] ?? null;
         unset($_SESSION['flash']);
 
@@ -445,7 +448,44 @@ class CommandeController
             'total' => $total,
             'flash' => $flash,
             'role' => AuthService::roleName(),
+            'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
         ]);
+    }
+
+    public static function show(string $id): void
+    {
+        $user = AuthService::currentUser();
+        $userId = AuthService::roleName() === 'Utilisateur' ? (int)$user['id'] : null;
+        $order = (new CommandeRepository(Flight::db()))->findDetailedOrder((int)$id, $userId);
+
+        if ($order === null) {
+            Flight::notFound();
+            return;
+        }
+
+        Flight::render('commandes/show', [
+            'commande' => $order['commande'],
+            'lignes' => $order['lignes'],
+            'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
+            'flash' => $_SESSION['flash'] ?? null,
+        ]);
+        unset($_SESSION['flash']);
+    }
+
+    public static function updateStatus(string $id): void
+    {
+        $status = trim((string)(Flight::request()->data->statut ?? ''));
+        try {
+            (new CommandeRepository(Flight::db()))->changeStatus((int)$id, $status);
+            $_SESSION['flash'] = [
+                'type' => 'success',
+                'message' => 'Le statut de la commande a été mis à jour.',
+            ];
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        }
+
+        Flight::redirect('/commandes/' . (int)$id);
     }
 
     public static function createForm(): void
@@ -518,12 +558,77 @@ class DashboardController
     public static function index(): void
     {
         $pdo = Flight::db();
+        $req = Flight::request();
+        $requestedPeriod = (int)($req->query->periode ?? 7);
+        $period = in_array($requestedPeriod, [7, 30, 90], true) ? $requestedPeriod : 7;
+        $today = new DateTimeImmutable('today');
+        $dateEnd = $today->format('Y-m-d');
+        $dateStart = $today->modify('-' . ($period - 1) . ' days')->format('Y-m-d');
+
         $stats = [
             'produits' => (int)$pdo->query("SELECT COUNT(*) FROM Produit WHERE deleted_at IS NULL")->fetchColumn(),
             'clients' => (int)$pdo->query("SELECT COUNT(*) FROM Client WHERE deleted_at IS NULL")->fetchColumn(),
-            'commandes' => (int)$pdo->query("SELECT COUNT(*) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
-            'ca_total' => (float)$pdo->query("SELECT COALESCE(SUM(total_ttc),0) FROM Commande WHERE deleted_at IS NULL")->fetchColumn(),
+            'commandes' => (int)$pdo->query("
+                SELECT COUNT(*) FROM Commande
+                WHERE deleted_at IS NULL AND statut IN ('VALIDEE', 'LIVREE')
+            ")->fetchColumn(),
+            'ca_total' => (float)$pdo->query("
+                SELECT COALESCE(SUM(total_ttc), 0) FROM Commande
+                WHERE deleted_at IS NULL AND statut IN ('VALIDEE', 'LIVREE')
+            ")->fetchColumn(),
+            'commandes_jour' => 0,
+            'commandes_attente' => 0,
+            'ca_periode' => 0.0,
         ];
+
+        $todayStmt = $pdo->prepare("
+            SELECT COUNT(*) FROM Commande
+            WHERE deleted_at IS NULL AND date(date_commande) = :today
+        ");
+        $todayStmt->execute([':today' => $dateEnd]);
+        $stats['commandes_jour'] = (int)$todayStmt->fetchColumn();
+
+        $stats['commandes_attente'] = (int)$pdo->query("
+            SELECT COUNT(*) FROM Commande
+            WHERE deleted_at IS NULL AND statut = 'EN_COURS'
+        ")->fetchColumn();
+
+        $periodStmt = $pdo->prepare("
+            SELECT COALESCE(SUM(total_ttc), 0)
+            FROM Commande
+            WHERE deleted_at IS NULL
+              AND statut IN ('VALIDEE', 'LIVREE')
+              AND date(date_commande) BETWEEN :date_start AND :date_end
+        ");
+        $periodStmt->execute([':date_start' => $dateStart, ':date_end' => $dateEnd]);
+        $stats['ca_periode'] = (float)$periodStmt->fetchColumn();
+
+        $chartStmt = $pdo->prepare("
+            SELECT date(date_commande) AS jour, COALESCE(SUM(total_ttc), 0) AS chiffre_affaires
+            FROM Commande
+            WHERE deleted_at IS NULL
+              AND statut IN ('VALIDEE', 'LIVREE')
+              AND date(date_commande) BETWEEN :date_start AND :date_end
+            GROUP BY date(date_commande)
+            ORDER BY jour ASC
+        ");
+        $chartStmt->execute([':date_start' => $dateStart, ':date_end' => $dateEnd]);
+        $dailyRevenue = [];
+        foreach ($chartStmt->fetchAll() as $row) {
+            $dailyRevenue[$row['jour']] = (float)$row['chiffre_affaires'];
+        }
+
+        $chart = [];
+        $date = new DateTimeImmutable($dateStart);
+        while ($date->format('Y-m-d') <= $dateEnd) {
+            $day = $date->format('Y-m-d');
+            $chart[] = [
+                'date' => $day,
+                'label' => $date->format('d/m'),
+                'revenue' => $dailyRevenue[$day] ?? 0.0,
+            ];
+            $date = $date->modify('+1 day');
+        }
 
         $users = $pdo->query("
             SELECT u.id, u.nom, u.prenom, u.email, u.telephone, u.actif, u.role_id, r.libelle AS role_libelle
@@ -540,6 +645,8 @@ class DashboardController
             'users' => $users,
             'roles' => $roles,
             'recentOrders' => $recentOrders,
+            'chart' => $chart,
+            'period' => $period,
             'flash' => $_SESSION['flash'] ?? null,
         ]);
         unset($_SESSION['flash']);
@@ -594,6 +701,27 @@ FICHIER : ./app/controllers/ProduitController.php
 <?php
 class ProduitController
 {
+    public static function show(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $produit = $repo->findById((int)$id);
+        if ($produit === null) {
+            Flight::notFound();
+            return;
+        }
+
+        $images = (new ImageProduitRepository(Flight::db()))->findByProduitId(
+            (int)$produit['id'],
+            $produit
+        );
+
+        Flight::render('produits/show', [
+            'pageTitle' => $produit['libelle'] . ' — Papeterie',
+            'produit' => $produit,
+            'images' => $images,
+        ]);
+    }
+
     public static function manage(): void
     {
         $repo = new ProduitRepository(Flight::db());
@@ -610,24 +738,9 @@ class ProduitController
         unset($_SESSION['flash']);
     }
 
-    public static function store(): void
-    {
-        $repo = new ProduitRepository(Flight::db());
-        $data = (array)Flight::request()->data->getData();
-        $repo->create($data);
-        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article ajouté au catalogue.'];
-        Flight::redirect('/produits/manage');
-    }
 
-    public static function update(string $id): void
-    {
-        $repo = new ProduitRepository(Flight::db());
-        $data = (array)Flight::request()->data->getData();
-        $user = AuthService::currentUser();
-        $repo->update((int)$id, $data, $user['id'] ?? null);
-        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
-        Flight::redirect('/produits/manage');
-    }
+
+
 
     public static function destroy(string $id): void
     {
@@ -689,6 +802,59 @@ class ProduitController
         $imgRepo->deleteImage((int)$imageId, (int)$id);
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Image supprimée.'];
         Flight::redirect('/produits/manage?edit=' . (int)$id);
+    }
+
+    public static function store(): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+
+        $ref = trim((string)($data['reference'] ?? ''));
+        $lib = trim((string)($data['libelle'] ?? ''));
+        $prix = (float)($data['prix_unitaire'] ?? -1);
+        $stock = (int)($data['stock'] ?? -1);
+        $catId = (int)($data['categorie_id'] ?? 0);
+
+        if ($ref === '' || mb_strlen($lib) < 2 || $prix < 0 || $stock < 0 || $catId <= 0) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Données produit invalides (référence, libellé >= 2 car., prix >= 0, stock >= 0 et catégorie requis).'];
+            Flight::redirect('/produits/manage');
+            return;
+        }
+
+        try {
+            $repo->create($data);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article ajouté au catalogue.'];
+        } catch (Throwable $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Erreur lors de l’ajout (référence déjà existante ou catégorie invalide).'];
+        }
+        Flight::redirect('/produits/manage');
+    }
+
+    public static function update(string $id): void
+    {
+        $repo = new ProduitRepository(Flight::db());
+        $data = (array)Flight::request()->data->getData();
+        $user = AuthService::currentUser();
+
+        $ref = trim((string)($data['reference'] ?? ''));
+        $lib = trim((string)($data['libelle'] ?? ''));
+        $prix = (float)($data['prix_unitaire'] ?? -1);
+        $stock = (int)($data['stock'] ?? -1);
+        $catId = (int)($data['categorie_id'] ?? 0);
+
+        if ($ref === '' || mb_strlen($lib) < 2 || $prix < 0 || $stock < 0 || $catId <= 0) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Données produit invalides.'];
+            Flight::redirect('/produits/manage?edit=' . (int)$id);
+            return;
+        }
+
+        try {
+            $repo->update((int)$id, $data, $user['id'] ?? null);
+            $_SESSION['flash'] = ['type' => 'success', 'message' => 'Article mis à jour avec succès.'];
+        } catch (Throwable $e) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Erreur lors de la mise à jour (référence déjà utilisée ?).'];
+        }
+        Flight::redirect('/produits/manage');
     }
 }
 
@@ -859,6 +1025,121 @@ class ShopController
         }
     }
 }
+
+==================================================
+FICHIER : ./app/controllers/UserProfileController.php
+==================================================
+<?php
+class UserProfileController
+{
+    public static function index(): void
+    {
+        $user = AuthService::currentUser();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+
+        Flight::render('profile/index', [
+            'pageTitle' => 'Mon profil',
+            'values' => [
+                'nom' => $user['nom'],
+                'prenom' => $user['prenom'],
+                'email' => $user['email'],
+            ],
+            'errors' => [],
+            'flash' => $flash,
+        ]);
+    }
+
+    public static function update(): void
+    {
+        $user = AuthService::currentUser();
+        $userId = (int)$user['id'];
+        $req = Flight::request();
+        $values = [
+            'nom' => trim((string)($req->data->nom ?? '')),
+            'prenom' => trim((string)($req->data->prenom ?? '')),
+            'email' => trim((string)($req->data->email ?? '')),
+        ];
+        $errors = [];
+
+        if (mb_strlen($values['nom']) < 2) {
+            $errors['nom'] = 'Le nom doit contenir au moins 2 caractères.';
+        }
+        if (mb_strlen($values['prenom']) < 2) {
+            $errors['prenom'] = 'Le prénom doit contenir au moins 2 caractères.';
+        }
+        if (!filter_var($values['email'], FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Veuillez saisir une adresse e-mail valide.';
+        }
+
+        $repo = new UserRepository(Flight::db());
+        if (!isset($errors['email']) && $repo->emailExistsForAnotherUser($values['email'], $userId)) {
+            $errors['email'] = 'Cette adresse e-mail est déjà utilisée.';
+        }
+
+        if ($errors !== []) {
+            self::renderForm($values, $errors);
+            return;
+        }
+
+        $repo->updateProfile($userId, $values['nom'], $values['prenom'], $values['email']);
+        $updatedUser = $repo->findByEmail($values['email']);
+        if ($updatedUser === null) {
+            throw new RuntimeException('Le compte mis à jour est introuvable.');
+        }
+
+        AuthService::login($updatedUser);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Votre profil a été mis à jour.'];
+        Flight::redirect('/profile');
+    }
+
+    public static function updatePassword(): void
+    {
+        $user = AuthService::currentUser();
+        $userId = (int)$user['id'];
+        $req = Flight::request();
+        $currentPassword = (string)($req->data->current_password ?? '');
+        $newPassword = (string)($req->data->new_password ?? '');
+        $confirmation = (string)($req->data->confirm_password ?? '');
+        $errors = [];
+
+        $repo = new UserRepository(Flight::db());
+        $record = $repo->findById($userId);
+        if (!$record || !password_verify($currentPassword, (string)$record['password_hash'])) {
+            $errors['current_password'] = 'Le mot de passe actuel est incorrect.';
+        }
+        if (strlen($newPassword) < 8) {
+            $errors['new_password'] = 'Le nouveau mot de passe doit contenir au moins 8 caractères.';
+        }
+        if ($newPassword !== $confirmation) {
+            $errors['confirm_password'] = 'Les deux nouveaux mots de passe ne correspondent pas.';
+        }
+
+        if ($errors !== []) {
+            self::renderForm([
+                'nom' => $user['nom'],
+                'prenom' => $user['prenom'],
+                'email' => $user['email'],
+            ], $errors);
+            return;
+        }
+
+        $repo->updatePasswordHash($userId, password_hash($newPassword, PASSWORD_DEFAULT));
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Votre mot de passe a été changé.'];
+        Flight::redirect('/profile');
+    }
+
+    private static function renderForm(array $values, array $errors): void
+    {
+        Flight::render('profile/index', [
+            'pageTitle' => 'Mon profil',
+            'values' => $values,
+            'errors' => $errors,
+            'flash' => null,
+        ]);
+    }
+}
+
 
 ==================================================
 FICHIER : ./app/repositories/ClientRepository.php
@@ -1160,9 +1441,9 @@ class CommandeRepository
         ")->fetchAll();
     }
 
-    public function countFiltered(string $search = '', string $statut = ''): int
+    public function countFiltered(string $search = '', string $statut = '', ?int $userId = null): int
     {
-        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut, $userId);
         $stmt = $this->pdo->prepare("
             SELECT COUNT(*)
             FROM Commande cmd
@@ -1173,9 +1454,15 @@ class CommandeRepository
         return (int)$stmt->fetchColumn();
     }
 
-    public function findPaginated(int $limit, int $offset, string $search = '', string $statut = ''): array
+    public function findPaginated(
+        int $limit,
+        int $offset,
+        string $search = '',
+        string $statut = '',
+        ?int $userId = null
+    ): array
     {
-        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut, $userId);
         $sql = "
             SELECT
                 cmd.id,
@@ -1218,7 +1505,141 @@ class CommandeRepository
         return $this->createMultipleOrder($clientId, $userId, $lines);
     }
 
-    private function buildOrderWhere(string $search, string $statut): array
+    public function findDetailedOrder(int $id, ?int $userId = null): ?array
+    {
+        $sql = "
+            SELECT cmd.*, c.nom AS client_nom, c.prenom AS client_prenom,
+                   u.nom AS user_nom, u.prenom AS user_prenom
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            LEFT JOIN Users u ON u.id = cmd.user_id
+            WHERE cmd.id = :id AND cmd.deleted_at IS NULL
+        ";
+        $params = [':id' => $id];
+        if ($userId !== null) {
+            $sql .= " AND cmd.user_id = :user_id";
+            $params[':user_id'] = $userId;
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $order = $stmt->fetch();
+        if (!$order) {
+            return null;
+        }
+
+        $linesStmt = $this->pdo->prepare("
+            SELECT lc.*, p.reference, p.libelle AS produit_libelle
+            FROM LigneCommande lc
+            INNER JOIN Produit p ON p.id = lc.produit_id
+            WHERE lc.commande_id = :commande_id
+            ORDER BY lc.id ASC
+        ");
+        $linesStmt->execute([':commande_id' => $id]);
+
+        return [
+            'commande' => $order,
+            'lignes' => $linesStmt->fetchAll(),
+        ];
+    }
+
+    public function changeStatus(int $id, string $newStatus): void
+    {
+        $allowedTransitions = [
+            'EN_COURS' => ['VALIDEE', 'ANNULEE'],
+            'VALIDEE' => ['LIVREE', 'ANNULEE'],
+            'LIVREE' => [],
+            'ANNULEE' => [],
+        ];
+
+        if (!in_array($newStatus, ['VALIDEE', 'LIVREE', 'ANNULEE'], true)) {
+            throw new InvalidArgumentException('Statut de commande invalide.');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare("
+                SELECT statut
+                FROM Commande
+                WHERE id = :id AND deleted_at IS NULL
+            ");
+            $stmt->execute([':id' => $id]);
+            $currentStatus = $stmt->fetchColumn();
+
+            if ($currentStatus === false) {
+                throw new RuntimeException('Commande introuvable.');
+            }
+            if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
+                throw new RuntimeException('Cette transition de statut n’est pas autorisée.');
+            }
+
+            if ($currentStatus === 'EN_COURS' && $newStatus === 'VALIDEE') {
+                $lines = $this->pdo->prepare("
+                    SELECT lc.produit_id, lc.quantite, p.libelle, p.stock
+                    FROM LigneCommande lc
+                    INNER JOIN Produit p ON p.id = lc.produit_id
+                    WHERE lc.commande_id = :commande_id
+                ");
+                $lines->execute([':commande_id' => $id]);
+                $orderLines = $lines->fetchAll();
+                if ($orderLines === []) {
+                    throw new RuntimeException('Une commande sans ligne ne peut pas être validée.');
+                }
+                $reserveStock = $this->pdo->prepare("
+                    UPDATE Produit
+                    SET stock = stock - :quantite
+                    WHERE id = :produit_id AND stock >= :quantite
+                ");
+                foreach ($orderLines as $line) {
+                    if ((int)$line['stock'] < (int)$line['quantite']) {
+                        throw new RuntimeException("Stock insuffisant pour « {$line['libelle']} ».");
+                    }
+                    $reserveStock->execute([
+                        ':quantite' => (int)$line['quantite'],
+                        ':produit_id' => (int)$line['produit_id'],
+                    ]);
+                    if ($reserveStock->rowCount() !== 1) {
+                        throw new RuntimeException('Le stock a changé pendant la validation de la commande.');
+                    }
+                }
+            }
+
+            if ($newStatus === 'ANNULEE' && $currentStatus === 'VALIDEE') {
+                $restoreStock = $this->pdo->prepare("
+                    UPDATE Produit
+                    SET stock = stock + :quantite
+                    WHERE id = :produit_id
+                ");
+                $lines = $this->pdo->prepare("
+                    SELECT produit_id, quantite
+                    FROM LigneCommande
+                    WHERE commande_id = :commande_id
+                ");
+                $lines->execute([':commande_id' => $id]);
+                foreach ($lines->fetchAll() as $line) {
+                    $restoreStock->execute([
+                        ':quantite' => (int)$line['quantite'],
+                        ':produit_id' => (int)$line['produit_id'],
+                    ]);
+                }
+            }
+
+            $update = $this->pdo->prepare("
+                UPDATE Commande
+                SET statut = :statut
+                WHERE id = :id AND deleted_at IS NULL
+            ");
+            $update->execute([':statut' => $newStatus, ':id' => $id]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function buildOrderWhere(string $search, string $statut, ?int $userId = null): array
     {
         $where = ["cmd.deleted_at IS NULL"];
         $params = [];
@@ -1230,6 +1651,10 @@ class CommandeRepository
         if ($statut !== '') {
             $where[] = "cmd.statut = :statut";
             $params[':statut'] = $statut;
+        }
+        if ($userId !== null) {
+            $where[] = "cmd.user_id = :user_id";
+            $params[':user_id'] = $userId;
         }
 
         return ['WHERE ' . implode(' AND ', $where), $params];
@@ -1573,6 +1998,56 @@ class UserRepository
         return $this->findByEmail((string)$email) !== null;
     }
 
+    public function findById(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT id, nom, prenom, email, password_hash, telephone, role_id, actif
+            FROM Users
+            WHERE id = :id
+            LIMIT 1
+        ");
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function emailExistsForAnotherUser(string $email, int $userId): bool
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT 1
+            FROM Users
+            WHERE LOWER(email) = LOWER(:email) AND id != :id
+            LIMIT 1
+        ");
+        $stmt->execute([':email' => $email, ':id' => $userId]);
+        return (bool)$stmt->fetchColumn();
+    }
+
+    public function updateProfile(int $id, string $nom, string $prenom, string $email): bool
+    {
+        $stmt = $this->pdo->prepare("
+            UPDATE Users
+            SET nom = :nom, prenom = :prenom, email = :email, updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id
+        ");
+        return $stmt->execute([
+            ':nom' => $nom,
+            ':prenom' => $prenom,
+            ':email' => $email,
+            ':id' => $id,
+        ]);
+    }
+
+    public function updatePasswordHash(int $id, string $passwordHash): bool
+    {
+        $stmt = $this->pdo->prepare("
+            UPDATE Users
+            SET password_hash = :password_hash, updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id
+        ");
+        return $stmt->execute([':password_hash' => $passwordHash, ':id' => $id]);
+    }
+
     public function create($nom, $prenom, $email, $hash, $telephone, int $roleId = 2): int
     {
         $sql = "
@@ -1604,6 +2079,7 @@ require_once __DIR__ . '/controllers/ClientController.php';
 require_once __DIR__ . '/controllers/ShopController.php';
 require_once __DIR__ . '/controllers/ProduitController.php';
 require_once __DIR__ . '/controllers/DashboardController.php';
+require_once __DIR__ . '/controllers/UserProfileController.php';
 
 require_once __DIR__ . '/services/Validator.php';
 require_once __DIR__ . '/services/ClientValidator.php';
@@ -1641,11 +2117,25 @@ Flight::route('POST /register', function () {
 });
 Flight::route('POST /api/validate/register', ['AuthController', 'validateRegisterAjax']);
 
+Flight::route('GET /profile', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::index();
+});
+Flight::route('POST /profile', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::update();
+});
+Flight::route('POST /profile/password', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::updatePassword();
+});
+
 // 3. Gestionnaire & Administrateur : CRUD Articles / Produits uniquement
 Flight::route('GET /produits/manage', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::manage();
 });
+Flight::route('GET /produits/@id', ['ProduitController', 'show']);
 Flight::route('POST /produits', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::store();
@@ -1736,6 +2226,23 @@ Flight::route('GET /commandes/create', function () {
 Flight::route('POST /commandes', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     CommandeController::store();
+});
+Flight::route('GET /commandes/@id', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::show((string)$id);
+});
+Flight::route('POST /commandes/@id/status', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    CommandeController::updateStatus((string)$id);
+});
+
+// À ajouter juste avant : Flight::route('GET /produits/manage', ...)
+Flight::route('GET /produits', function () {
+    if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])) {
+        Flight::redirect('/produits/manage');
+        return;
+    }
+    ShopController::index();
 });
 
 ==================================================
@@ -2075,8 +2582,9 @@ class Validator {
 FICHIER : ./app/views/auth/login.php
 ==================================================
 <?php
-function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
-
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+}
 require __DIR__ . '/../layout/header.php';
 ?>
 
@@ -2196,15 +2704,12 @@ require __DIR__ . '/../layout/header.php';
 FICHIER : ./app/views/auth/register.php
 ==================================================
 <?php
-function e($v)
-{
-  return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
 }
-function cls_invalid($errors, $field)
-{
-  return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
+function cls_invalid($errors, $field) {
+    return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
 }
-
 require __DIR__ . '/../layout/header.php';
 ?>
 
@@ -2305,8 +2810,9 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-    <form id="registerForm" method="post" action="/register" novalidate>
+    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
       <div id="formStatus" class="alert d-none"></div>
+      <script src="/js/form-submit.js" defer></script>
 
       <div class="auth-field">
         <label for="nom" class="auth-label">Nom</label>
@@ -2378,7 +2884,7 @@ FICHIER : ./app/views/clients/delete.php
         <div class="card-header bg-danger text-white">Confirmation de suppression</div>
         <div class="card-body">
           <p>Voulez-vous vraiment supprimer le client <strong><?= e($client['nom']) ?> <?= e($client['prenom']) ?></strong> ?</p>
-          <form method="post" action="/clients/<?= (int)$client['id'] ?>/delete" class="d-flex justify-content-end gap-2">
+          <form method="post" action="/clients/<?= (int)$client['id'] ?>/delete" class="d-flex justify-content-end gap-2" data-disable-on-submit>
             <a href="/clients/<?= (int)$client['id'] ?>" class="btn btn-secondary">Annuler</a>
             <button type="submit" class="btn btn-danger">Confirmer la suppression</button>
           </form>
@@ -2387,6 +2893,7 @@ FICHIER : ./app/views/clients/delete.php
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>
 
@@ -2415,7 +2922,7 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
           <h1 class="h4 mb-0"><?= $isEdit ? 'Modifier le client #' . (int)$clientId : 'Ajouter un client' ?></h1>
         </div>
         <div class="card-body">
-          <form method="post" action="<?= e($action) ?>" novalidate>
+          <form method="post" action="<?= e($action) ?>" novalidate data-disable-on-submit>
             <div class="mb-3">
               <label for="nom" class="form-label">Nom / Raison sociale *</label>
               <input id="nom" name="nom" class="form-control <?= err($errors, 'nom') ? 'is-invalid' : '' ?>" value="<?= e($values['nom']) ?>">
@@ -2467,6 +2974,7 @@ $action = $isEdit ? '/clients/' . (int)$clientId : '/clients';
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>
 
@@ -2498,7 +3006,7 @@ function pageUrl($p, $search, $typeId) {
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/clients" class="row g-2 mb-4">
+  <form method="get" action="/clients" class="row g-2 mb-4" data-debounced-search>
     <div class="col-md-6">
       <input type="text" name="q" class="form-control" placeholder="Rechercher par nom, prénom, email ou téléphone..." value="<?= e($search) ?>">
     </div>
@@ -2572,6 +3080,7 @@ function pageUrl($p, $search, $typeId) {
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>
 
@@ -2652,7 +3161,7 @@ FICHIER : ./app/views/commandes/create.php
             <div class="alert alert-danger"><?= e($error) ?></div>
           <?php endif; ?>
 
-          <form method="post" action="/commandes">
+          <form method="post" action="/commandes" data-disable-on-submit>
             <div class="mb-3">
               <label for="client_id" class="form-label">Client *</label>
               <select id="client_id" name="client_id" class="form-select" required>
@@ -2694,6 +3203,7 @@ FICHIER : ./app/views/commandes/create.php
     </div>
   </div>
 </div>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>
 
@@ -2701,7 +3211,9 @@ FICHIER : ./app/views/commandes/create.php
 FICHIER : ./app/views/commandes/index.php
 ==================================================
 <?php
-function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+}
 function cmdPageUrl(int $p, string $search, string $statut): string {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'statut' => $statut], fn($v) => $v !== ''));
     return '/commandes' . ($qs ? '?' . $qs : '');
@@ -2732,7 +3244,7 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/commandes" class="row g-2 mb-4">
+  <form method="get" action="/commandes" class="row g-2 mb-4" data-debounced-search>
     <div class="col-md-6">
       <input type="text" name="q" class="form-control" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
     </div>
@@ -2764,17 +3276,19 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
             <th>Statut</th>
             <th class="text-center">Articles</th>
             <th class="text-end">Total TTC</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
         <?php foreach ($commandes as $cmd): ?>
           <tr>
-            <td><strong><?= e($cmd['numero_commande']) ?></strong></td>
+            <td><a href="/commandes/<?= (int)$cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
             <td><?= e($cmd['client_nom']) ?> <?= e($cmd['client_prenom']) ?></td>
             <td><?= e($cmd['date_commande']) ?></td>
             <td><span class="badge bg-info text-dark"><?= e($cmd['statut']) ?></span></td>
             <td class="text-center"><?= (int)$cmd['nb_lignes'] ?></td>
             <td class="text-end"><strong><?= e(number_format((float)$cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
+            <td><a class="btn btn-sm btn-outline-primary" href="/commandes/<?= (int)$cmd['id'] ?>">Détail</a></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -2800,8 +3314,90 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>
+
+==================================================
+FICHIER : ./app/views/commandes/show.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.35rem; margin:0;">Commande <?= e($commande['numero_commande']) ?></h1>
+    <small>Créée le <?= e($commande['date_commande']) ?> · Statut : <?= e($commande['statut']) ?></small>
+  </div>
+  <a href="/commandes" class="btn-kibo btn-kibo-outline">Retour aux commandes</a>
+</div>
+
+<?php if (!empty($flash)): ?>
+  <div class="kibo-card" role="status"><?= e($flash['message']) ?></div>
+<?php endif; ?>
+
+<section class="kibo-card" aria-labelledby="order-customer-heading">
+  <h2 id="order-customer-heading">Client</h2>
+  <p><?= e(trim($commande['client_prenom'] . ' ' . $commande['client_nom'])) ?></p>
+  <?php if (!empty($commande['user_nom'])): ?>
+    <p>Commande saisie par <?= e(trim($commande['user_prenom'] . ' ' . $commande['user_nom'])) ?></p>
+  <?php endif; ?>
+</section>
+
+<section class="kibo-card" aria-labelledby="order-lines-heading">
+  <h2 id="order-lines-heading">Articles commandés</h2>
+  <?php if (empty($lignes)): ?>
+    <p>Aucune ligne n'est associée à cette commande.</p>
+  <?php else: ?>
+    <div style="overflow-x:auto;">
+      <table class="kibo-table">
+        <thead>
+          <tr><th>Référence</th><th>Article</th><th>Quantité</th><th>Prix unitaire</th><th>Sous-total</th></tr>
+        </thead>
+        <tbody>
+        <?php foreach ($lignes as $ligne): ?>
+          <tr>
+            <td><?= e($ligne['reference']) ?></td>
+            <td><?= e($ligne['produit_libelle']) ?></td>
+            <td><?= (int)$ligne['quantite'] ?></td>
+            <td><?= number_format((float)$ligne['prix_unitaire'], 0, ',', ' ') ?> Ar</td>
+            <td><?= number_format((float)$ligne['sous_total'], 0, ',', ' ') ?> Ar</td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+        <tfoot>
+          <tr><th colspan="4" style="text-align:right;">Total TTC</th><th><?= number_format((float)$commande['total_ttc'], 0, ',', ' ') ?> Ar</th></tr>
+        </tfoot>
+      </table>
+    </div>
+  <?php endif; ?>
+</section>
+
+<?php if ($canManage && in_array($commande['statut'], ['EN_COURS', 'VALIDEE'], true)): ?>
+  <section class="kibo-card" aria-labelledby="order-status-heading">
+    <h2 id="order-status-heading">Mettre à jour le statut</h2>
+    <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+      <?php if ($commande['statut'] === 'EN_COURS'): ?>
+        <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/status" data-disable-on-submit>
+          <input type="hidden" name="statut" value="VALIDEE">
+          <button class="btn-kibo btn-kibo-success" type="submit">Valider la commande</button>
+        </form>
+      <?php else: ?>
+        <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/status" data-disable-on-submit>
+          <input type="hidden" name="statut" value="LIVREE">
+          <button class="btn-kibo btn-kibo-success" type="submit">Marquer comme livrée</button>
+        </form>
+      <?php endif; ?>
+      <form method="post" action="/commandes/<?= (int)$commande['id'] ?>/status" data-disable-on-submit
+            onsubmit="return confirm('Annuler cette commande et remettre les quantités en stock ?');">
+        <input type="hidden" name="statut" value="ANNULEE">
+        <button class="btn-kibo btn-kibo-warning" type="submit">Annuler et restaurer le stock</button>
+      </form>
+    </div>
+  </section>
+<?php endif; ?>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
 
 ==================================================
 FICHIER : ./app/views/dashboard/index.php
@@ -2817,14 +3413,45 @@ FICHIER : ./app/views/dashboard/index.php
 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-bottom:1.25rem;">
   <div class="kibo-card"><small>Articles actifs</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['produits'] ?></div></div>
   <div class="kibo-card"><small>Clients enregistrés</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['clients'] ?></div></div>
-  <div class="kibo-card"><small>Commandes validées</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['commandes'] ?></div></div>
+  <div class="kibo-card"><small>Commandes du jour</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['commandes_jour'] ?></div></div>
+  <div class="kibo-card"><small>Commandes en attente</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['commandes_attente'] ?></div></div>
+  <div class="kibo-card"><small>Commandes validées ou livrées</small><div style="font-size:1.6rem; font-weight:800;"><?= $stats['commandes'] ?></div></div>
   <div class="kibo-card"><small>Chiffre d'affaires</small><div style="font-size:1.6rem; font-weight:800; color:var(--kibo-primary);"><?= number_format($stats['ca_total'], 0, ',', ' ') ?> Ar</div></div>
 </div>
+
+<section class="kibo-card" aria-labelledby="revenue-heading">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+    <div>
+      <h2 id="revenue-heading" style="font-size:1.05rem;">Évolution du chiffre d'affaires</h2>
+      <p>Sur la période : <strong><?= number_format($stats['ca_periode'], 0, ',', ' ') ?> Ar</strong></p>
+    </div>
+    <form method="get" action="/dashboard">
+      <label for="periode">Période</label>
+      <select id="periode" name="periode" class="form-control-kibo" onchange="this.form.submit()">
+        <option value="7" <?= $period === 7 ? 'selected' : '' ?>>7 derniers jours</option>
+        <option value="30" <?= $period === 30 ? 'selected' : '' ?>>30 derniers jours</option>
+        <option value="90" <?= $period === 90 ? 'selected' : '' ?>>90 derniers jours</option>
+      </select>
+    </form>
+  </div>
+  <?php $maxRevenue = max(array_column($chart, 'revenue') ?: [0]); ?>
+  <div role="img" aria-label="Graphique du chiffre d'affaires par jour"
+       style="display:flex; align-items:flex-end; gap:0.35rem; height:180px; overflow-x:auto; padding:1rem 0.25rem 0;">
+    <?php foreach ($chart as $point): ?>
+      <?php $height = $maxRevenue > 0 ? max(3, (int)round($point['revenue'] / $maxRevenue * 100)) : 0; ?>
+      <div title="<?= e($point['date']) ?> : <?= number_format($point['revenue'], 0, ',', ' ') ?> Ar"
+           style="min-width:24px; flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center;">
+        <div style="width:100%; height:<?= $height ?>%; min-height:<?= $point['revenue'] > 0 ? '4px' : '0' ?>; background:var(--kibo-primary); border-radius:4px 4px 0 0;"></div>
+        <small style="font-size:0.65rem; margin-top:0.25rem;"><?= e($point['label']) ?></small>
+      </div>
+    <?php endforeach; ?>
+  </div>
+</section>
 
 <!-- Création compte Gestionnaire / Utilisateur par Admin -->
 <div class="kibo-card" id="users">
   <h2 style="font-size:1.05rem; margin-bottom:0.85rem;">➕ Créer un compte Gestionnaire / Employé</h2>
-  <form method="post" action="/dashboard/users/create" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
+  <form method="post" action="/dashboard/users/create" data-disable-on-submit style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
     <input name="nom" class="form-control-kibo" placeholder="Nom *" required>
     <input name="prenom" class="form-control-kibo" placeholder="Prénom *" required>
     <input type="email" name="email" class="form-control-kibo" placeholder="Email *" required>
@@ -2853,7 +3480,7 @@ FICHIER : ./app/views/dashboard/index.php
           <td><?= e($u['nom'] . ' ' . $u['prenom']) ?></td>
           <td><?= e($u['email']) ?></td>
           <td>
-            <form method="post" action="/dashboard/users/<?= (int)$u['id'] ?>/role" style="display:flex; gap:0.5rem; align-items:center;">
+            <form method="post" action="/dashboard/users/<?= (int)$u['id'] ?>/role" data-disable-on-submit style="display:flex; gap:0.5rem; align-items:center;">
               <select name="role_id" class="form-control-kibo" style="width:auto;">
                 <?php foreach ($roles as $r): ?>
                   <option value="<?= (int)$r['id'] ?>" <?= ((int)$u['role_id'] === (int)$r['id']) ? 'selected' : '' ?>>
@@ -2996,6 +3623,8 @@ FICHIER : ./app/views/layout/footer.php
 </footer>
 
 <script src="/js/shop-cart.js" defer></script>
+<script src="/js/debounced-search.js" defer></script>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>
 
@@ -3046,7 +3675,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
     </div>
 
     <!-- Barre de recherche globale -->
-    <form method="get" action="<?= $baseUrl ?>/" class="kibo-search">
+    <form method="get" action="<?= $baseUrl ?>/" class="kibo-search" data-debounced-search>
       <input type="text" name="q" id="globalSearchInput" placeholder="Rechercher cahier, ramette A4, stylo, référence..." value="<?= e($_GET['q'] ?? '') ?>">
       <?php if (!empty($_GET['categorie_id'])): ?>
         <input type="hidden" name="categorie_id" value="<?= (int)$_GET['categorie_id'] ?>">
@@ -3064,6 +3693,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
         <a href="<?= $baseUrl ?>/login" class="btn-kibo btn-kibo-outline">Connexion</a>
         <a href="<?= $baseUrl ?>/register" class="btn-kibo btn-kibo-primary">Inscription</a>
       <?php else: ?>
+        <a href="<?= $baseUrl ?>/profile" class="btn-kibo btn-kibo-outline">Mon profil</a>
         <a href="<?= $baseUrl ?>/logout" class="btn-kibo btn-kibo-outline">Déconnexion</a>
       <?php endif; ?>
 
@@ -3202,7 +3832,7 @@ function sortLink(string $col, string $label, string $currentSort, string $curre
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/produits" class="row g-2 mb-4">
+  <form method="get" action="/produits" class="row g-2 mb-4" data-debounced-search>
     <input type="hidden" name="sort" value="<?= e($sort) ?>">
     <input type="hidden" name="dir" value="<?= e($dir) ?>">
     <div class="col-md-6">
@@ -3281,6 +3911,7 @@ function sortLink(string $col, string $label, string $currentSort, string $curre
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>
 
@@ -3292,7 +3923,8 @@ FICHIER : ./app/views/produits/manage.php
 <h1 style="font-size:1.35rem; margin-bottom:1rem;">📦 Gestion des Articles & Stocks (CRUD)</h1>
 
 <?php if (!empty($flash)): ?>
-    <div class="kibo-card" style="background:#def7ec; color:#03543f; border-color:#84e1bc;">
+    <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+    <div class="kibo-card" style="background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border-color:<?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message']) ?>
     </div>
 <?php endif; ?>
@@ -3302,6 +3934,7 @@ FICHIER : ./app/views/produits/manage.php
         <?= $editProduit ? 'Modifier l’article : ' . e($editProduit['libelle']) : 'Ajouter un nouvel article' ?>
     </h2>
     <form method="post" action="<?= $editProduit ? '/produits/' . (int) $editProduit['id'] : '/produits' ?>"
+        data-disable-on-submit
         style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
         <div>
             <label style="font-size:0.8rem; font-weight:700;">Référence *</label>
@@ -3370,6 +4003,7 @@ FICHIER : ./app/views/produits/manage.php
                     <td style="display:flex; gap:0.4rem;">
                         <a href="/produits/manage?edit=<?= (int) $p['id'] ?>" class="btn-kibo btn-kibo-outline">Modifier</a>
                         <form method="post" action="/produits/<?= (int) $p['id'] ?>/delete"
+                            data-disable-on-submit
                             onsubmit="return confirm('Supprimer cet article ?');">
                             <button type="submit" class="btn-kibo btn-kibo-primary">Supprimer</button>
                         </form>
@@ -3387,6 +4021,7 @@ FICHIER : ./app/views/produits/manage.php
 
         <!-- Ajouter plusieurs images -->
         <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images" enctype="multipart/form-data"
+            data-disable-on-submit
             style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:end; margin-bottom:1.25rem; padding-bottom:1rem; border-bottom:1px solid var(--kibo-border);">
             <div>
                 <label style="font-size:0.8rem; font-weight:700; display:block;">Ajouter plusieurs images</label>
@@ -3413,7 +4048,7 @@ FICHIER : ./app/views/produits/manage.php
                     </div>
 
                     <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images/<?= (int) $img['id'] ?>/replace"
-                        enctype="multipart/form-data">
+                        enctype="multipart/form-data" data-disable-on-submit>
                         <input type="file" name="replacement_image" accept=".jpg,.jpeg,.png,.webp,.svg"
                             style="font-size:0.78rem; width:100%; margin-bottom:0.4rem;">
                         <input type="text" name="alt_texte" class="form-control-kibo" value="<?= e($img['alt_texte'] ?? '') ?>"
@@ -3430,7 +4065,7 @@ FICHIER : ./app/views/produits/manage.php
 
                     <?php if ((int) $img['id'] > 0): ?>
                         <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images/<?= (int) $img['id'] ?>/delete"
-                            style="margin-top:0.4rem;" onsubmit="return confirm('Supprimer cette image ?');">
+                            data-disable-on-submit style="margin-top:0.4rem;" onsubmit="return confirm('Supprimer cette image ?');">
                             <button type="submit" class="btn-kibo btn-kibo-outline"
                                 style="padding:0.25rem 0.5rem; font-size:0.75rem; color:#991b1b;">Supprimer</button>
                         </form>
@@ -3442,6 +4077,107 @@ FICHIER : ./app/views/produits/manage.php
 <?php endif; ?>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
+
+==================================================
+FICHIER : ./app/views/produits/show.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.35rem; margin:0;"><?= e($produit['libelle']) ?></h1>
+    <small>Référence : <?= e($produit['reference']) ?></small>
+  </div>
+  <a href="/" class="btn-kibo btn-kibo-outline">Retour au catalogue</a>
+</div>
+
+<section class="kibo-card" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:1.5rem;">
+  <div>
+    <?php foreach ($images as $image): ?>
+      <img src="<?= e($image['chemin_image']) ?>"
+           alt="<?= e($image['alt_texte'] ?: $produit['libelle']) ?>"
+           style="display:block; width:100%; max-height:360px; object-fit:contain; margin-bottom:0.75rem;">
+    <?php endforeach; ?>
+  </div>
+  <div>
+    <p><strong>Catégorie :</strong> <?= e($produit['categorie_libelle']) ?></p>
+    <p><?= nl2br(e($produit['description'] ?: 'Aucune description disponible.')) ?></p>
+    <p style="font-size:1.4rem; font-weight:800; color:var(--kibo-primary);">
+      <?= number_format((float)$produit['prix_unitaire'], 0, ',', ' ') ?> Ar
+    </p>
+    <p><?= (int)$produit['stock'] > 0 ? 'En stock : ' . (int)$produit['stock'] : 'Rupture de stock' ?></p>
+  </div>
+</section>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
+
+==================================================
+FICHIER : ./app/views/profile/index.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.35rem; margin:0;">Mon profil</h1>
+    <small>Modifier vos informations et sécuriser votre compte.</small>
+  </div>
+</div>
+
+<?php if (!empty($flash)): ?>
+  <div class="kibo-card" role="status"><?= e($flash['message']) ?></div>
+<?php endif; ?>
+
+<?php if (!empty($errors['_global'])): ?>
+  <div class="kibo-card" role="alert"><?= e($errors['_global']) ?></div>
+<?php endif; ?>
+
+<section class="kibo-card">
+  <h2>Informations personnelles</h2>
+  <form method="post" action="/profile" data-disable-on-submit>
+    <div class="form-group">
+      <label for="nom">Nom</label>
+      <input id="nom" name="nom" class="form-control-kibo" value="<?= e($values['nom'] ?? '') ?>" required minlength="2">
+      <?php if (!empty($errors['nom'])): ?><small role="alert"><?= e($errors['nom']) ?></small><?php endif; ?>
+    </div>
+    <div class="form-group">
+      <label for="prenom">Prénom</label>
+      <input id="prenom" name="prenom" class="form-control-kibo" value="<?= e($values['prenom'] ?? '') ?>" required minlength="2">
+      <?php if (!empty($errors['prenom'])): ?><small role="alert"><?= e($errors['prenom']) ?></small><?php endif; ?>
+    </div>
+    <div class="form-group">
+      <label for="email">Adresse e-mail</label>
+      <input id="email" name="email" type="email" class="form-control-kibo" value="<?= e($values['email'] ?? '') ?>" required>
+      <?php if (!empty($errors['email'])): ?><small role="alert"><?= e($errors['email']) ?></small><?php endif; ?>
+    </div>
+    <button type="submit" class="btn-kibo btn-kibo-primary">Enregistrer le profil</button>
+  </form>
+</section>
+
+<section class="kibo-card">
+  <h2>Changer le mot de passe</h2>
+  <form method="post" action="/profile/password" data-disable-on-submit>
+    <div class="form-group">
+      <label for="current_password">Mot de passe actuel</label>
+      <input id="current_password" name="current_password" type="password" class="form-control-kibo" required autocomplete="current-password">
+      <?php if (!empty($errors['current_password'])): ?><small role="alert"><?= e($errors['current_password']) ?></small><?php endif; ?>
+    </div>
+    <div class="form-group">
+      <label for="new_password">Nouveau mot de passe</label>
+      <input id="new_password" name="new_password" type="password" class="form-control-kibo" required minlength="8" autocomplete="new-password">
+      <?php if (!empty($errors['new_password'])): ?><small role="alert"><?= e($errors['new_password']) ?></small><?php endif; ?>
+    </div>
+    <div class="form-group">
+      <label for="confirm_password">Confirmer le nouveau mot de passe</label>
+      <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo" required minlength="8" autocomplete="new-password">
+      <?php if (!empty($errors['confirm_password'])): ?><small role="alert"><?= e($errors['confirm_password']) ?></small><?php endif; ?>
+    </div>
+    <button type="submit" class="btn-kibo btn-kibo-primary">Changer le mot de passe</button>
+  </form>
+</section>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
 
 ==================================================
 FICHIER : ./app/views/shop/index.php
@@ -3520,7 +4256,7 @@ FICHIER : ./app/views/shop/index.php
                     </div>
 
                     <div class="product-cat"><?= e($p['categorie_libelle']) ?></div>
-                    <h2 class="product-title"><?= e($p['libelle']) ?></h2>
+                    <h2 class="product-title"><a href="/produits/<?= (int)$p['id'] ?>"><?= e($p['libelle']) ?></a></h2>
                     <p class="product-desc"><?= e($p['description'] ?: 'Article de papeterie standard.') ?></p>
                 </div>
 
@@ -3978,13 +4714,13 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 | Champ                                       | Valeur |
 | ------------------------------------------- | ------ |
-| Membre 1 (user git)                         | …     |
-| ETU 1 (numéro étudiant du membre 1)       | …     |
-| Membre 2 (user git)                         | …     |
-| ETU 2 (numéro étudiant du membre 2)       | …     |
-| Contexte choisi (gargote, papeterie, autre) | …     |
-| Nom du projet                               | …     |
-| Adresse du dépôt Git                      | …     |
+| Membre 1 (user git)                         | Xioandryan69 |
+| ETU 1 (numéro étudiant du membre 1)         | ETU004367 |
+| Membre 2 (user git)                         | jean-pierre |
+| ETU 2 (numéro étudiant du membre 2)         | ETU004085 |
+| Contexte choisi (gargote, papeterie, autre) | Papeterie |
+| Nom du projet                               | Gestion de papeterie FlightPHP |
+| Adresse du dépôt Git                        | https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -3992,135 +4728,141 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 
 ## Prérequis : niveau 1 validé
 
-- [ ] Inscription, connexion et déconnexion fonctionnent (mot de passe haché)
-- [ ] Les rôles et la protection des routes fonctionnent
-- [ ] Les clients : liste, détail, création, modification et suppression avec confirmation
-- [ ] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
+- [x] Inscription, connexion et déconnexion fonctionnent (mot de passe haché)
+- [x] Les rôles et la protection des routes fonctionnent
+- [x] Les clients : liste, détail, création, modification et suppression avec confirmation
+- [x] La base SQLite se recrée à partir de `schema.sql` et `seed.sql`
 - [ ] Le `README` permet de lancer le projet
 
-**Points du niveau 1 encore fragiles à corriger avant de continuer :** …
+**Points du niveau 1 encore fragiles à corriger avant de continuer :** Le `README` doit être remis à jour avec les commandes exactes de lancement et les comptes de démonstration. Les comptes de démonstration doivent être vérifiés avec leur mot de passe réel. Certains écrans utilisent encore des liens CSS absolus ou des URLs de projet à préciser selon l'hébergement.
 
 ---
 
 ## Vue d'ensemble
 
-| #  | Étape                                         | Statut   | Date de fin |
-| -- | ---------------------------------------------- | -------- | ----------- |
-| 1  | Produits et catégories                        | À faire | …          |
-| 2  | Commandes et lignes de commande                | À faire | …          |
-| 3  | Tri, recherche et filtres                      | À faire | …          |
-| 4  | Formulaires complets                           | À faire | …          |
-| 5  | Suppression logique et suppression définitive | À faire | …          |
-| 6  | Tableau de bord                                | À faire | …          |
-| 7  | Profil et paramètres                          | À faire | …          |
-| 8  | Navigation et retours à l'utilisateur         | À faire | …          |
-| 9  | Design finalisé                               | À faire | …          |
-| 10 | Jalon final et démonstration                  | À faire | …          |
+| #  | Étape                                         | Statut     | Date de fin |
+| -- | ---------------------------------------------- | ---------- | ----------- |
+| 1  | Produits et catégories                        | En cours   | 11/12/2026 |
+| 2  | Commandes et lignes de commande                | En cours   | 11/12/2026 |
+| 3  | Tri, recherche et filtres                      | En cours   | 11/12/2026 |
+| 4  | Formulaires complets                           | En cours   | 11/12/2026 |
+| 5  | Suppression logique et suppression définitive | En cours   | 11/12/2026 |
+| 6  | Tableau de bord                                | En cours   | 11/12/2026 |
+| 7  | Profil et paramètres                          | À faire    | À définir   |
+| 8  | Navigation et retours à l'utilisateur         | En cours   | 11/12/2026 |
+| 9  | Design finalisé                               | En cours   | 11/12/2026 |
+| 10 | Jalon final et démonstration                  | À faire    | À définir   |
 
 ---
 
 ## Étape 1 : Produits et catégories
 
-| Fonction                                                            | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| ------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Tables `Category` et `Product` ajoutées au schéma             | [ ]  | …   | …                                       |
-| Liste des produits avec leur catégorie                             | [ ]  | …   | …                                       |
-| Détail d'un produit                                                | [ ]  | …   | …                                       |
-| Création et modification d'un produit (prix, stock, catégorie)    | [ ]  | …   | …                                       |
-| Droits : lecture pour l'utilisateur, écriture pour le gestionnaire | [ ]  | …   | …                                       |
+| Fonction                                                            | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
+| Tables `Category` et `Product` ajoutées au schéma             | [x]  | 07/12/2026 | ETU 1                                   |
+| Liste des produits avec leur catégorie                             | [x]  | 07/12/2026 | ETU 1                                   |
+| Détail d'un produit                                                | [ ]  | À faire    | Aucun                                   |
+| Création et modification d'un produit (prix, stock, catégorie)    | [x]  | 07/12/2026 | ETU 1                                   |
+| Droits : lecture pour l'utilisateur, écriture pour le gestionnaire | [x]  | 07/12/2026 | ETU 1                                   |
 
 **Choix de modélisation justifiés (clés étrangères, contraintes sur le prix et le stock) :**
 
-…
+Les produits utilisent `categorie_id` avec une clé étrangère vers `CategorieProduit` et `ON DELETE RESTRICT`, afin d'éviter de supprimer une catégorie encore utilisée. Les contrôles SQLite empêchent un prix négatif (`prix_unitaire >= 0`) et un stock négatif (`stock >= 0`). La catégorie est obligatoire et chaque produit possède une référence unique.
 
 ---
 
 ## Étape 2 : Commandes et lignes de commande
 
-| Fonction                                                                  | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| ------------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Tables `Order` et `OrderLine` ajoutées au schéma                    | [ ]  | …   | …                                       |
-| Création d'une commande avec plusieurs lignes                            | [ ]  | …   | …                                       |
-| Prix unitaire copié dans la ligne (`unit_price`)                       | [ ]  | …   | …                                       |
-| Total de la commande recalculé à chaque modification des lignes         | [ ]  | …   | …                                       |
-| Statuts (draft, validated, delivered, cancelled) et changements de statut | [ ]  | …   | …                                       |
-| Liste et détail d'une commande avec le client et les lignes              | [ ]  | …   | …                                       |
-| Un utilisateur ne modifie que ses propres commandes                       | [ ]  | …   | …                                       |
-| Annulation d'une commande par le gestionnaire                             | [ ]  | …   | …                                       |
+| Fonction                                                                  | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ------------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
+| Tables `Order` et `OrderLine` ajoutées au schéma                    | [x]  | 07/12/2026 | ETU 1                                   |
+| Création d'une commande avec plusieurs lignes                            | [x]  | 07/12/2026 | ETU 1                                   |
+| Prix unitaire copié dans la ligne (`unit_price`)                       | [x]  | 07/12/2026 | ETU 1                                   |
+| Total de la commande recalculé à chaque modification des lignes         | [ ]  | À faire    | Aucun                                   |
+| Statuts (draft, validated, delivered, cancelled) et changements de statut | [ ]  | À faire    | Aucun                                   |
+| Liste et détail d'une commande avec le client et les lignes              | [ ]  | À faire    | Aucun                                   |
+| Un utilisateur ne modifie que ses propres commandes                       | [ ]  | À faire    | Aucun                                   |
+| Annulation d'une commande par le gestionnaire                             | [ ]  | À faire    | Aucun                                   |
 
 **Explication en 3 lignes : comment le total d'une commande est calculé et pourquoi le prix unitaire est copié :**
 
-…
+Lors de la création, chaque ligne récupère le prix actuel du produit dans une transaction SQLite. Le sous-total est calculé avec `prix_unitaire * quantite`, puis ces sous-totaux sont additionnés dans `total_ttc`. Le prix est copié dans `LigneCommande.prix_unitaire` pour conserver le montant facturé même si le tarif du produit change ensuite.
 
 **Test réalisé pour vérifier la règle des droits (exemple : un utilisateur ouvre la commande d'un autre) et résultat :**
 
-…
+Non réalisé : il n'existe pas encore de page de détail ni de contrôle d'appartenance sur les commandes. Cette règle reste à implémenter avec une vérification du champ `user_id`.
 
 ---
 
 ## Étape 3 : Tri, recherche et filtres
 
-| Fonction                                                                | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| ----------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Tri par colonne sur l'ensemble des données (côté serveur)            | [ ]  | …   | …                                       |
-| Recherche textuelle avec délai de déclenchement                       | [ ]  | …   | …                                       |
-| Filtres (statut, date, catégorie)                                      | [ ]  | …   | …                                       |
-| Paramètres de tri, de recherche et de filtre conservés dans l'adresse | [ ]  | …   | …                                       |
-| Message clair quand aucun résultat ne correspond                       | [ ]  | …   | …                                       |
+| Fonction                                                                | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| ----------------------------------------------------------------------- | ---- | ---------- | ---------------------------------------- |
+| Tri par colonne sur l'ensemble des données (côté serveur)            | [x]  | 07/12/2026 | ETU 1                                   |
+| Recherche textuelle avec délai de déclenchement                       | [ ]  | À faire    | Aucun                                   |
+| Filtres (statut, date, catégorie)                                      | [x]  | 07/12/2026 | ETU 1                                   |
+| Paramètres de tri, de recherche et de filtre conservés dans l'adresse | [x]  | 11/12/2026 | ETU 1                                   |
+| Message clair quand aucun résultat ne correspond                       | [x]  | 11/12/2026 | ETU 1                                   |
 
 **Explication en 3 lignes : chemin d'un filtre depuis la page jusqu'à la requête SQL :**
 
-…
+La page construit une requête GET contenant `q`, `statut`, `categorie_id`, `prix_min`, `prix_max` ou `page`. Le contrôleur lit ces paramètres dans `Flight::request()`, les valide/normalise puis les transmet au dépôt. Les méthodes de dépôt ajoutent les conditions dans `WHERE`, construisent les jointures nécessaires et utilisent `LIMIT`/`OFFSET` côté SQL.
 
-**Test avec un grand nombre de lignes (nombre utilisé, temps constaté) :** …
+**Test avec un grand nombre de lignes (nombre utilisé, temps constaté) :** Non réalisé avec une mesure chronométrée. Pagination prévue à 5 éléments (`PER_PAGE = 5`) ; test de performance à faire avec au moins 10 000 lignes sur les données locales.
 
 ---
 
 ## Étape 4 : Formulaires complets
 
-- [ ] Message d'erreur affiché près du champ concerné
-- [ ] Saisie conservée après une erreur
+- [x] Message d'erreur affiché près du champ concerné
+- [x] Saisie conservée après une erreur
 - [ ] Protection contre le double envoi (bouton désactivé ou jeton)
-- [ ] Validation côté serveur au moins aussi stricte que côté client
-- [ ] Règles de validation de chaque formulaire listées dans le tableau ci-dessous
+- [x] Validation côté serveur au moins aussi stricte que côté client
+- [x] Règles de validation de chaque formulaire listées dans le tableau ci-dessous
 
 | Formulaire | Règles de validation | Message d'erreur affiché |
 | ---------- | --------------------- | ------------------------- |
-| …         | …                    | …                        |
+| Inscription | Nom/prénom ≥ 2 caractères, téléphone 8–15 chiffres, email valide et unique, mot de passe ≥ 8 caractères, confirmation identique | Oui, près de chaque champ et avec un texte `_global` en cas d'erreur serveur |
+| Connexion | Email et mot de passe obligatoires ; compte actif requis ; mot de passe vérifié avec `password_verify()` | Oui, dans l'encadré d'erreur de la page |
+| Client | Nom obligatoire ≥ 2 caractères, prénom optionnel, email valide/unique, téléphone 8–15 caractères, type obligatoire | Oui, dans le formulaire de création/modification |
+| Produit | Référence unique, libellé ≥ 2 caractères, prix ≥ 0, stock ≥ 0, catégorie obligatoire | Oui, par le retour flash ou le message du contrôleur |
+| Commande | Client obligatoire, au moins une ligne valide, quantité > 0, stock suffisant | Oui, dans `commandes/create.php` |
 
 ---
 
 ## Étape 5 : Suppression logique et suppression définitive
 
-- [ ] Champ `deleted_at` présent sur les entités concernées
-- [ ] La suppression normale remplit `deleted_at` au lieu d'effacer la ligne
-- [ ] Les listes et les recherches ignorent les lignes supprimées
+- [x] Champ `deleted_at` présent sur les entités concernées
+- [x] La suppression normale remplit `deleted_at` au lieu d'effacer la ligne
+- [x] Les listes et les recherches ignorent les lignes supprimées
 - [ ] Suppression définitive réservée à l'administrateur
-- [ ] Règle appliquée aux données liées (blocage, cascade ou autre) documentée
+- [x] Règle appliquée aux données liées (blocage, cascade ou autre) documentée
 
 **Règle choisie pour les données liées et justification :**
 
-…
+Les clients, produits et commandes utilisent `deleted_at` pour conserver l'historique. Les listes excluent explicitement `deleted_at IS NULL`. Les lignes de commande sont liées avec `ON DELETE CASCADE`, tandis que les produits et clients sont protégés par `ON DELETE RESTRICT` sur les relations métier principales. Cette combinaison préserve les factures tout en évitant les suppressions physiques accidentelles.
 
 ---
 
 ## Étape 6 : Tableau de bord
 
-| Fonction                                     | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
-| -------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Commandes du jour                            | [ ]  | …   | …                                       |
-| Chiffre d'affaires                           | [ ]  | …   | …                                       |
-| Commandes en attente                         | [ ]  | …   | …                                       |
-| Choix de la période                         | [ ]  | …   | …                                       |
-| Graphique d'évolution adapté à la donnée | [ ]  | …   | …                                       |
-| Totaux identiques à ceux des listes         | [ ]  | …   | …                                       |
+| Fonction                                     | Fait | Date       | Réalisé par (ETU 1, ETU 2 ou les deux) |
+| -------------------------------------------- | ---- | ---------- | ---------------------------------------- |
+| Commandes du jour                            | [ ]  | À faire    | Aucun                                   |
+| Chiffre d'affaires                           | [x]  | 07/12/2026 | ETU 1                                   |
+| Commandes en attente                         | [ ]  | À faire    | Aucun                                   |
+| Choix de la période                         | [ ]  | À faire    | Aucun                                   |
+| Graphique d'évolution adapté à la donnée | [ ]  | À faire    | Aucun                                   |
+| Totaux identiques à ceux des listes         | [ ]  | À faire    | Aucun                                   |
 
-**Type de graphique choisi et justification :** …
+**Type de graphique choisi et justification :** Aucun graphique n'est actuellement intégré au tableau de bord. Une courbe de chiffre d'affaires par jour serait adaptée, mais elle reste à ajouter avec les données agrégées par période.
 
 **Requête SQL principale du tableau de bord (à coller) :**
 
 ```sql
-…
+SELECT COALESCE(SUM(total_ttc), 0)
+FROM Commande
+WHERE deleted_at IS NULL;
 ```
 
 ---
@@ -4132,7 +4874,7 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 - [ ] Aucun champ « rôle » accepté dans une requête de profil
 - [ ] Test réalisé pour vérifier que le rôle ne peut pas être modifié depuis le profil
 
-**Résultat du test :** …
+**Résultat du test :** Non réalisé ; aucune route de profil ni formulaire de changement de mot de passe n'est actuellement disponible.
 
 ---
 
@@ -4141,26 +4883,26 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 - [ ] Fil d'Ariane sur les écrans de détail et de formulaire
 - [ ] Retour arrière et rafraîchissement sans perte de contexte
 - [ ] Message de succès et d'erreur après chaque action
-- [ ] Indicateur de chargement ou retour visuel après une action
-- [ ] État « liste vide » avec consigne
-- [ ] Aucune trace technique affichée à l'utilisateur
-- [ ] Messages accompagnés d'un texte ou d'une icône, pas seulement de la couleur
+- [x] Indicateur de chargement ou retour visuel après une action
+- [x] État « liste vide » avec consigne
+- [x] Aucune trace technique affichée à l'utilisateur
+- [x] Messages accompagnés d'un texte ou d'une icône, pas seulement de la couleur
 
-**Écrans testés avec le bouton « retour » du navigateur et le rafraîchissement :** …
+**Écrans testés avec le bouton « retour » du navigateur et le rafraîchissement :** Le cas retour/rafraîchissement n'a pas été documenté avec un protocole de test. L'application utilise des redirections PRG pour plusieurs actions, mais ce comportement doit être vérifié sur tous les formulaires.
 
 ---
 
 ## Étape 9 : Design finalisé
 
-- [ ] Charte d'une page (logo, couleur principale, couleur d'accent, ton des messages)
-- [ ] Composants cohérents (trois niveaux de boutons au maximum, champs et tableaux homogènes)
-- [ ] Contraste du texte vérifié avec un outil (valeur mesurée : …)
-- [ ] Affichage correct sur téléphone
+- [x] Charte d'une page (logo, couleur principale, couleur d'accent, ton des messages)
+- [x] Composants cohérents (trois niveaux de boutons au maximum, champs et tableaux homogènes)
+- [ ] Contraste du texte vérifié avec un outil (valeur mesurée : non mesurée)
+- [x] Affichage correct sur téléphone
 - [ ] Parcours « prendre une commande » testé auprès d'au moins une personne extérieure au binôme
 
 **Remarques de la personne qui a testé et corrections apportées :**
 
-…
+Test utilisateur externe et mesure automatique du contraste non réalisés. À prévoir avant la démonstration finale.
 
 ---
 
@@ -4183,7 +4925,7 @@ FICHIER : ./documentation/Flightphp-Avancement-20261208.md
 - [ ] Consulter le tableau de bord et vérifier la cohérence des totaux avec les listes
 - [ ] Changer son mot de passe en saisissant l'ancien
 
-**Adresse du dernier commit : …**
+**Adresse du dernier commit :** 2e80dc8 Merge branch 'dev-Ny-Avo1'
 
 ---
 
@@ -4193,15 +4935,15 @@ Une ligne par usage significatif (génération de code, correction d'erreur, exp
 
 | Étape | Outil utilisé | Demande faite (résumée) | Vérification effectuée | Modifications apportées au résultat |
 | ------ | -------------- | ------------------------- | ------------------------ | ------------------------------------- |
-| …     | …             | …                        | …                       | …                                    |
+| Suivi Niveau 2 | Copilot SDK dans VS Code | Compléter le document d'avancement à partir du code exporté et du dépôt | Comparaison avec `schema.sql`, les routes, les contrôleurs, les dépôts et les vues | Statuts marqués selon les fonctions réellement présentes ; les fonctionnalités absentes restent non cochées |
 
 **Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
 
-…
+À documenter avec un exemple concret rencontré pendant le projet. Toute réponse générée doit être comparée au comportement réel du navigateur et aux résultats SQLite avant d'être conservée.
 
 **Une notion comprise grâce à l'IA et expliquée ici avec les mots du binôme :**
 
-…
+La séparation entre authentification et autorisation : le serveur vérifie d'abord l'identité par la session, puis vérifie le rôle avant d'exécuter une route sensible. Les filtres sont construits côté serveur avec des paramètres préparés afin de conserver les résultats et éviter les injections SQL.
 
 ---
 
@@ -4211,7 +4953,8 @@ Une ligne par séance de travail.
 
 | Date | Durée | Réalisé | Reste à faire | Blocages |
 | ---- | ------ | --------- | -------------- | -------- |
-| …   | …     | …        | …             | …       |
+| 07/12/2026 | 6h00 | Initialisation FlightPHP, conception SQLite, authentification, rôles, CRUD clients, catalogue produits, commandes, stock et tableau de bord | Niveau 2 avancé : profils, détails, annulations, graphiques et tests complets | Absence du binôme ETU 2 lors de cette séance |
+| 11/12/2026 | À préciser | Audit du dépôt, vérification des fonctions présentes et remplissage initial du suivi Niveau 2 | Compléter les tests, corriger le README, finaliser les fonctions manquantes et réaliser la démonstration | Temps disponible et validation du binôme à confirmer |
 
 ---
 
@@ -4219,20 +4962,20 @@ Une ligne par séance de travail.
 
 | Membre           | Principales contributions |
 | ---------------- | ------------------------- |
-| Membre 1 (ETU 1) | …                        |
-| Membre 2 (ETU 2) | …                        |
+| Membre 1 (ETU 1) | Architecture MVC FlightPHP, base SQLite, authentification, rôles, clients, produits, commandes, tableau de bord et documentation |
+| Membre 2 (ETU 2) | Synchronisation du dépôt et participation aux tests/validation à documenter |
 
 ---
 
 ## Bilan du binôme
 
-**Points réussis :** …
+**Points réussis :** Application fonctionnelle couvrant l'authentification, les rôles, le CRUD clients, le catalogue produits, la création transactionnelle de commandes et une partie du tableau de bord. Les données liées sont protégées par des clés étrangères SQLite et les suppressions de clients, produits et commandes utilisent `deleted_at`.
 
-**Difficultés principales du projet :** …
+**Difficultés principales du projet :** Absence documentée de l'un des membres lors de plusieurs travaux, différences possibles d'environnement, et écart entre les fonctionnalités prévues au Niveau 2 et celles encore présentes dans le code.
 
-**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** …
+**Notions apprises sur les fondamentaux du web (routes, données envoyées, accès à la base) :** Routage HTTP FlightPHP, sessions PHP, hachage des mots de passe, autorisation par rôle, requêtes préparées PDO, transactions SQLite, pagination, filtres, tri côté serveur et affichage de messages après redirection.
 
-**Points à reprendre avec l'enseignant :** …
+**Points à reprendre avec l'enseignant :** Validation des règles de propriété des commandes, de la suppression définitive, du changement de statut, du tableau de bord par période et de la mise à jour du mot de passe depuis un profil utilisateur.
 
 
 ==================================================
@@ -4765,6 +5508,52 @@ require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../app/bootstrap.php';
 
 Flight::start();
+
+
+==================================================
+FICHIER : ./public/js/debounced-search.js
+==================================================
+document.querySelectorAll('form[data-debounced-search]').forEach((form) => {
+  const search = form.querySelector('input[name="q"]');
+  if (!search) return;
+
+  let timeout;
+  search.addEventListener('input', () => {
+    window.clearTimeout(timeout);
+    timeout = window.setTimeout(() => form.requestSubmit(), 350);
+  });
+});
+
+
+==================================================
+FICHIER : ./public/js/form-submit.js
+==================================================
+document.querySelectorAll('form[data-disable-on-submit]').forEach((form) => {
+  form.addEventListener('submit', () => {
+    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
+      button.dataset.originalLabel = button.tagName === 'INPUT' ? button.value : button.textContent;
+      button.disabled = true;
+      if (button.tagName === 'INPUT') {
+        button.value = 'Envoi en cours…';
+      } else {
+        button.textContent = 'Envoi en cours…';
+      }
+    });
+  });
+});
+
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('form[data-disable-on-submit] button[type="submit"], form[data-disable-on-submit] input[type="submit"]').forEach((button) => {
+    button.disabled = false;
+    if (button.dataset.originalLabel) {
+      if (button.tagName === 'INPUT') {
+        button.value = button.dataset.originalLabel;
+      } else {
+        button.textContent = button.dataset.originalLabel;
+      }
+    }
+  });
+});
 
 
 ==================================================

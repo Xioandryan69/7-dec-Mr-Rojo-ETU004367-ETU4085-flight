@@ -7,6 +7,7 @@ require_once __DIR__ . '/controllers/ClientController.php';
 require_once __DIR__ . '/controllers/ShopController.php';
 require_once __DIR__ . '/controllers/ProduitController.php';
 require_once __DIR__ . '/controllers/DashboardController.php';
+require_once __DIR__ . '/controllers/UserProfileController.php';
 
 require_once __DIR__ . '/services/Validator.php';
 require_once __DIR__ . '/services/ClientValidator.php';
@@ -44,11 +45,25 @@ Flight::route('POST /register', function () {
 });
 Flight::route('POST /api/validate/register', ['AuthController', 'validateRegisterAjax']);
 
+Flight::route('GET /profile', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::index();
+});
+Flight::route('POST /profile', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::update();
+});
+Flight::route('POST /profile/password', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    UserProfileController::updatePassword();
+});
+
 // 3. Gestionnaire & Administrateur : CRUD Articles / Produits uniquement
 Flight::route('GET /produits/manage', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::manage();
 });
+Flight::route('GET /produits/@id', ['ProduitController', 'show']);
 Flight::route('POST /produits', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::store();
@@ -139,4 +154,21 @@ Flight::route('GET /commandes/create', function () {
 Flight::route('POST /commandes', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     CommandeController::store();
+});
+Flight::route('GET /commandes/@id', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::show((string)$id);
+});
+Flight::route('POST /commandes/@id/status', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    CommandeController::updateStatus((string)$id);
+});
+
+// À ajouter juste avant : Flight::route('GET /produits/manage', ...)
+Flight::route('GET /produits', function () {
+    if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])) {
+        Flight::redirect('/produits/manage');
+        return;
+    }
+    ShopController::index();
 });

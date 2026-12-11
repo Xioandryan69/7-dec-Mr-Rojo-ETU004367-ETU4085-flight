@@ -50,7 +50,7 @@ function sortLink(string $col, string $label, string $currentSort, string $curre
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/produits" class="row g-2 mb-4">
+  <form method="get" action="/produits" class="row g-2 mb-4" data-debounced-search>
     <input type="hidden" name="sort" value="<?= e($sort) ?>">
     <input type="hidden" name="dir" value="<?= e($dir) ?>">
     <div class="col-md-6">
@@ -129,5 +129,6 @@ function sortLink(string $col, string $label, string $currentSort, string $curre
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>

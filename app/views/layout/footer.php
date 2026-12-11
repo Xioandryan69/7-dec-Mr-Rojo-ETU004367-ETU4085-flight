@@ -75,5 +75,7 @@
 </footer>
 
 <script src="/js/shop-cart.js" defer></script>
+<script src="/js/debounced-search.js" defer></script>
+<script src="/js/form-submit.js" defer></script>
 </body>
 </html>

@@ -111,9 +111,9 @@ class CommandeRepository
         ")->fetchAll();
     }
 
-    public function countFiltered(string $search = '', string $statut = ''): int
+    public function countFiltered(string $search = '', string $statut = '', ?int $userId = null): int
     {
-        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut, $userId);
         $stmt = $this->pdo->prepare("
             SELECT COUNT(*)
             FROM Commande cmd
@@ -124,9 +124,15 @@ class CommandeRepository
         return (int)$stmt->fetchColumn();
     }
 
-    public function findPaginated(int $limit, int $offset, string $search = '', string $statut = ''): array
+    public function findPaginated(
+        int $limit,
+        int $offset,
+        string $search = '',
+        string $statut = '',
+        ?int $userId = null
+    ): array
     {
-        [$whereSql, $params] = $this->buildOrderWhere($search, $statut);
+        [$whereSql, $params] = $this->buildOrderWhere($search, $statut, $userId);
         $sql = "
             SELECT
                 cmd.id,
@@ -169,7 +175,141 @@ class CommandeRepository
         return $this->createMultipleOrder($clientId, $userId, $lines);
     }
 
-    private function buildOrderWhere(string $search, string $statut): array
+    public function findDetailedOrder(int $id, ?int $userId = null): ?array
+    {
+        $sql = "
+            SELECT cmd.*, c.nom AS client_nom, c.prenom AS client_prenom,
+                   u.nom AS user_nom, u.prenom AS user_prenom
+            FROM Commande cmd
+            INNER JOIN Client c ON c.id = cmd.client_id
+            LEFT JOIN Users u ON u.id = cmd.user_id
+            WHERE cmd.id = :id AND cmd.deleted_at IS NULL
+        ";
+        $params = [':id' => $id];
+        if ($userId !== null) {
+            $sql .= " AND cmd.user_id = :user_id";
+            $params[':user_id'] = $userId;
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $order = $stmt->fetch();
+        if (!$order) {
+            return null;
+        }
+
+        $linesStmt = $this->pdo->prepare("
+            SELECT lc.*, p.reference, p.libelle AS produit_libelle
+            FROM LigneCommande lc
+            INNER JOIN Produit p ON p.id = lc.produit_id
+            WHERE lc.commande_id = :commande_id
+            ORDER BY lc.id ASC
+        ");
+        $linesStmt->execute([':commande_id' => $id]);
+
+        return [
+            'commande' => $order,
+            'lignes' => $linesStmt->fetchAll(),
+        ];
+    }
+
+    public function changeStatus(int $id, string $newStatus): void
+    {
+        $allowedTransitions = [
+            'EN_COURS' => ['VALIDEE', 'ANNULEE'],
+            'VALIDEE' => ['LIVREE', 'ANNULEE'],
+            'LIVREE' => [],
+            'ANNULEE' => [],
+        ];
+
+        if (!in_array($newStatus, ['VALIDEE', 'LIVREE', 'ANNULEE'], true)) {
+            throw new InvalidArgumentException('Statut de commande invalide.');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $stmt = $this->pdo->prepare("
+                SELECT statut
+                FROM Commande
+                WHERE id = :id AND deleted_at IS NULL
+            ");
+            $stmt->execute([':id' => $id]);
+            $currentStatus = $stmt->fetchColumn();
+
+            if ($currentStatus === false) {
+                throw new RuntimeException('Commande introuvable.');
+            }
+            if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
+                throw new RuntimeException('Cette transition de statut n’est pas autorisée.');
+            }
+
+            if ($currentStatus === 'EN_COURS' && $newStatus === 'VALIDEE') {
+                $lines = $this->pdo->prepare("
+                    SELECT lc.produit_id, lc.quantite, p.libelle, p.stock
+                    FROM LigneCommande lc
+                    INNER JOIN Produit p ON p.id = lc.produit_id
+                    WHERE lc.commande_id = :commande_id
+                ");
+                $lines->execute([':commande_id' => $id]);
+                $orderLines = $lines->fetchAll();
+                if ($orderLines === []) {
+                    throw new RuntimeException('Une commande sans ligne ne peut pas être validée.');
+                }
+                $reserveStock = $this->pdo->prepare("
+                    UPDATE Produit
+                    SET stock = stock - :quantite
+                    WHERE id = :produit_id AND stock >= :quantite
+                ");
+                foreach ($orderLines as $line) {
+                    if ((int)$line['stock'] < (int)$line['quantite']) {
+                        throw new RuntimeException("Stock insuffisant pour « {$line['libelle']} ».");
+                    }
+                    $reserveStock->execute([
+                        ':quantite' => (int)$line['quantite'],
+                        ':produit_id' => (int)$line['produit_id'],
+                    ]);
+                    if ($reserveStock->rowCount() !== 1) {
+                        throw new RuntimeException('Le stock a changé pendant la validation de la commande.');
+                    }
+                }
+            }
+
+            if ($newStatus === 'ANNULEE' && $currentStatus === 'VALIDEE') {
+                $restoreStock = $this->pdo->prepare("
+                    UPDATE Produit
+                    SET stock = stock + :quantite
+                    WHERE id = :produit_id
+                ");
+                $lines = $this->pdo->prepare("
+                    SELECT produit_id, quantite
+                    FROM LigneCommande
+                    WHERE commande_id = :commande_id
+                ");
+                $lines->execute([':commande_id' => $id]);
+                foreach ($lines->fetchAll() as $line) {
+                    $restoreStock->execute([
+                        ':quantite' => (int)$line['quantite'],
+                        ':produit_id' => (int)$line['produit_id'],
+                    ]);
+                }
+            }
+
+            $update = $this->pdo->prepare("
+                UPDATE Commande
+                SET statut = :statut
+                WHERE id = :id AND deleted_at IS NULL
+            ");
+            $update->execute([':statut' => $newStatus, ':id' => $id]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function buildOrderWhere(string $search, string $statut, ?int $userId = null): array
     {
         $where = ["cmd.deleted_at IS NULL"];
         $params = [];
@@ -181,6 +321,10 @@ class CommandeRepository
         if ($statut !== '') {
             $where[] = "cmd.statut = :statut";
             $params[':statut'] = $statut;
+        }
+        if ($userId !== null) {
+            $where[] = "cmd.user_id = :user_id";
+            $params[':user_id'] = $userId;
         }
 
         return ['WHERE ' . implode(' AND ', $where), $params];

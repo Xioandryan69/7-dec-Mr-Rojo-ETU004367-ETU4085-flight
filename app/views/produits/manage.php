@@ -3,7 +3,8 @@
 <h1 style="font-size:1.35rem; margin-bottom:1rem;">📦 Gestion des Articles & Stocks (CRUD)</h1>
 
 <?php if (!empty($flash)): ?>
-    <div class="kibo-card" style="background:#def7ec; color:#03543f; border-color:#84e1bc;">
+    <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+    <div class="kibo-card" style="background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border-color:<?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message']) ?>
     </div>
 <?php endif; ?>
@@ -13,6 +14,7 @@
         <?= $editProduit ? 'Modifier l’article : ' . e($editProduit['libelle']) : 'Ajouter un nouvel article' ?>
     </h2>
     <form method="post" action="<?= $editProduit ? '/produits/' . (int) $editProduit['id'] : '/produits' ?>"
+        data-disable-on-submit
         style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0.75rem;">
         <div>
             <label style="font-size:0.8rem; font-weight:700;">Référence *</label>
@@ -81,6 +83,7 @@
                     <td style="display:flex; gap:0.4rem;">
                         <a href="/produits/manage?edit=<?= (int) $p['id'] ?>" class="btn-kibo btn-kibo-outline">Modifier</a>
                         <form method="post" action="/produits/<?= (int) $p['id'] ?>/delete"
+                            data-disable-on-submit
                             onsubmit="return confirm('Supprimer cet article ?');">
                             <button type="submit" class="btn-kibo btn-kibo-primary">Supprimer</button>
                         </form>
@@ -98,6 +101,7 @@
 
         <!-- Ajouter plusieurs images -->
         <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images" enctype="multipart/form-data"
+            data-disable-on-submit
             style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:end; margin-bottom:1.25rem; padding-bottom:1rem; border-bottom:1px solid var(--kibo-border);">
             <div>
                 <label style="font-size:0.8rem; font-weight:700; display:block;">Ajouter plusieurs images</label>
@@ -124,7 +128,7 @@
                     </div>
 
                     <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images/<?= (int) $img['id'] ?>/replace"
-                        enctype="multipart/form-data">
+                        enctype="multipart/form-data" data-disable-on-submit>
                         <input type="file" name="replacement_image" accept=".jpg,.jpeg,.png,.webp,.svg"
                             style="font-size:0.78rem; width:100%; margin-bottom:0.4rem;">
                         <input type="text" name="alt_texte" class="form-control-kibo" value="<?= e($img['alt_texte'] ?? '') ?>"
@@ -141,7 +145,7 @@
 
                     <?php if ((int) $img['id'] > 0): ?>
                         <form method="post" action="/produits/<?= (int) $editProduit['id'] ?>/images/<?= (int) $img['id'] ?>/delete"
-                            style="margin-top:0.4rem;" onsubmit="return confirm('Supprimer cette image ?');">
+                            data-disable-on-submit style="margin-top:0.4rem;" onsubmit="return confirm('Supprimer cette image ?');">
                             <button type="submit" class="btn-kibo btn-kibo-outline"
                                 style="padding:0.25rem 0.5rem; font-size:0.75rem; color:#991b1b;">Supprimer</button>
                         </form>

@@ -1,5 +1,7 @@
 <?php
-function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+if (!function_exists('e')) {
+    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+}
 function cmdPageUrl(int $p, string $search, string $statut): string {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'statut' => $statut], fn($v) => $v !== ''));
     return '/commandes' . ($qs ? '?' . $qs : '');
@@ -30,7 +32,7 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
   <?php endif; ?>
 
-  <form method="get" action="/commandes" class="row g-2 mb-4">
+  <form method="get" action="/commandes" class="row g-2 mb-4" data-debounced-search>
     <div class="col-md-6">
       <input type="text" name="q" class="form-control" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
     </div>
@@ -62,17 +64,19 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
             <th>Statut</th>
             <th class="text-center">Articles</th>
             <th class="text-end">Total TTC</th>
+            <th>Action</th>
           </tr>
         </thead>
         <tbody>
         <?php foreach ($commandes as $cmd): ?>
           <tr>
-            <td><strong><?= e($cmd['numero_commande']) ?></strong></td>
+            <td><a href="/commandes/<?= (int)$cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
             <td><?= e($cmd['client_nom']) ?> <?= e($cmd['client_prenom']) ?></td>
             <td><?= e($cmd['date_commande']) ?></td>
             <td><span class="badge bg-info text-dark"><?= e($cmd['statut']) ?></span></td>
             <td class="text-center"><?= (int)$cmd['nb_lignes'] ?></td>
             <td class="text-end"><strong><?= e(number_format((float)$cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
+            <td><a class="btn btn-sm btn-outline-primary" href="/commandes/<?= (int)$cmd['id'] ?>">Détail</a></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -98,5 +102,6 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     <?php endif; ?>
   <?php endif; ?>
 </div>
+<script src="/js/debounced-search.js" defer></script>
 </body>
 </html>
