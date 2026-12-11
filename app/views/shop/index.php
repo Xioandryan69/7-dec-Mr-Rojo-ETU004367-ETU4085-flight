@@ -56,7 +56,7 @@
                     <img src="<?= e($mainImg) ?>"
                         alt="<?= e($p['libelle']) ?>"
                         class="main-prod-img"
-                        style="width:100%; height:150px; object-fit:cover; border-radius:8px; border:1px solid var(--kibo-border); background:#f8fafc;">
+                        style="width:100%; height:150px; object-fit:contain; border-radius:8px; border:1px solid var(--kibo-border); background:#f8fafc;">
 
                     <?php if (count($imgs) > 1): ?>
                         <div style="display:flex; gap:0.35rem; margin-top:0.4rem; overflow-x:auto;">

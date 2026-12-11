@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-labelledby="title">
+  <title id="title">Intérieur du cahier à grands carreaux</title>
+  <rect width="400" height="300" rx="18" fill="#f3f6fb"/>
+  <circle cx="333" cy="64" r="39" fill="#e1edff"/>
+  <rect x="54" y="45" width="292" height="210" rx="14" fill="#d5dfed"/>
+  <path d="M200 55v190" stroke="#b6c4d6" stroke-width="4"/>
+  <path d="M66 54h128v190H66z" fill="#fffefb"/>
+  <path d="M206 54h128v190H206z" fill="#fffefb"/>
+  <path d="M81 86h100M81 108h100M81 130h100M81 152h100M81 174h100M81 196h100M81 218h100" stroke="#9fc5ed" stroke-width="2"/>
+  <path d="M219 86h100M219 108h100M219 130h100M219 152h100M219 174h100M219 196h100M219 218h100" stroke="#9fc5ed" stroke-width="2"/>
+  <path d="M81 76v151M219 76v151" stroke="#e88989" stroke-width="2"/>
+  <path d="M54 61h12v180H54zM334 61h12v180h-12z" fill="#e63946"/>
+  <text x="200" y="280" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#1d3557">PAGES À GRANDS CARREAUX</text>
+</svg>

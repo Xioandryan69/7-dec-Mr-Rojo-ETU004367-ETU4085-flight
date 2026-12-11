@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-labelledby="title">
+  <title id="title">Stylo bille bleu</title>
+  <rect width="400" height="300" rx="18" fill="#f3f6fb"/>
+  <circle cx="79" cy="76" r="42" fill="#e1edff"/>
+  <circle cx="326" cy="224" r="32" fill="#fff0e8"/>
+  <g transform="rotate(-35 200 150)">
+    <rect x="178" y="42" width="44" height="184" rx="20" fill="#2374d8"/>
+    <rect x="184" y="55" width="32" height="129" rx="14" fill="#3d91f5"/>
+    <path d="M178 187h44v26l-22 34-22-34z" fill="#d5e0ec"/>
+    <path d="M194 232l6 19 6-19z" fill="#1d3557"/>
+    <path d="M178 75h44" stroke="#d7eaff" stroke-width="5"/>
+    <path d="M211 50c0-22 11-27 21-27v86h-9V58h-12z" fill="#1d3557"/>
+    <path d="M211 51h21" stroke="#e63946" stroke-width="5"/>
+    <circle cx="200" cy="197" r="4" fill="#e63946"/>
+  </g>
+  <path d="M84 226c38-25 64-27 94-13" fill="none" stroke="#9fc5ed" stroke-width="3" stroke-linecap="round"/>
+  <text x="200" y="280" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#1d3557">STYLO BILLE • ENCRE BLEUE</text>
+</svg>

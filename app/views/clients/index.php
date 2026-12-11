@@ -144,84 +144,93 @@ require __DIR__ . '/../layout/header.php';
     <small style="color:var(--kibo-muted);">Recherchez, filtrez et gérez vos fiches clients.</small>
   </div>
 
-  <?php if (!empty($flash)): ?>
-    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-  <?php endif; ?>
-
-  <form method="get" action="/clients" class="row g-2 mb-4" data-debounced-search>
-    <div class="col-md-6">
-      <input type="text" name="q" class="form-control" placeholder="Rechercher par nom, prénom, email ou téléphone..." value="<?= e($search) ?>">
-    </div>
-    <div class="col-md-4">
-      <select name="type_id" class="form-select">
-        <option value="">Tous les types de clients</option>
-        <?php foreach ($types as $t): ?>
-          <option value="<?= (int)$t['id'] ?>" <?= ((int)$typeId === (int)$t['id']) ? 'selected' : '' ?>>
-            <?= e($t['libelle']) ?>
-          </option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <div class="col-md-2 d-grid">
-      <button type="submit" class="btn btn-outline-secondary">Filtrer</button>
-    </div>
-  </form>
-
-  <?php if (empty($clients)): ?>
-    <div class="alert alert-info text-center">
-      Aucun client trouvé. <a href="/clients" class="alert-link">Réinitialiser les filtres</a> ou <a href="/clients/create" class="alert-link">ajouter un client</a>.
-    </div>
-  <?php else: ?>
-    <div class="table-responsive bg-white shadow-sm rounded">
-      <table class="table table-hover align-middle mb-0">
-        <thead class="table-light">
-          <tr>
-            <th>#</th>
-            <th>Nom / Prénom</th>
-            <th>Type</th>
-            <th>Téléphone</th>
-            <th>Email</th>
-            <th class="text-end">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-        <?php foreach ($clients as $c): ?>
-          <tr>
-            <td><?= (int)$c['id'] ?></td>
-            <td><strong><?= e($c['nom']) ?></strong> <?= e($c['prenom']) ?></td>
-            <td><span class="badge bg-secondary"><?= e($c['type_libelle']) ?></span></td>
-            <td><?= e($c['telephone'] ?: '—') ?></td>
-            <td><?= e($c['email'] ?: '—') ?></td>
-            <td class="text-end">
-              <a href="/clients/<?= (int)$c['id'] ?>" class="btn btn-sm btn-outline-primary">Détail</a>
-              <a href="/clients/<?= (int)$c['id'] ?>/edit" class="btn btn-sm btn-outline-warning">Modifier</a>
-              <a href="/clients/<?= (int)$c['id'] ?>/delete" class="btn btn-sm btn-outline-danger">Supprimer</a>
-            </td>
-          </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-    </div>
-
-    <?php if ($totalPages > 1): ?>
-      <nav class="mt-3">
-        <ul class="pagination justify-content-center">
-          <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
-            <a class="page-link" href="<?= e(pageUrl(max(1, $page - 1), $search, $typeId)) ?>">Précédent</a>
-          </li>
-          <?php for ($p = 1; $p <= $totalPages; $p++): ?>
-            <li class="page-item <?= $p === $page ? 'active' : '' ?>">
-              <a class="page-link" href="<?= e(pageUrl($p, $search, $typeId)) ?>"><?= $p ?></a>
-            </li>
-          <?php endfor; ?>
-          <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
-            <a class="page-link" href="<?= e(pageUrl(min($totalPages, $page + 1), $search, $typeId)) ?>">Suivant</a>
-          </li>
-        </ul>
-      </nav>
-    <?php endif; ?>
-  <?php endif; ?>
+  <div>
+    <a href="/clients/create" class="btn-kibo btn-kibo-primary">+ Nouveau client</a>
+  </div>
 </div>
-<script src="/js/debounced-search.js" defer></script>
-</body>
-</html>
+
+<?php if (!empty($flash)): ?>
+  <?php $type = $flash['type'] ?? ''; ?>
+  <div class="kibo-alert <?= $type === 'success' ? 'kibo-alert-success' : ($type === 'danger' ? 'kibo-alert-danger' : '') ?>">
+    <?= e($flash['message'] ?? '') ?>
+  </div>
+<?php endif; ?>
+
+<form method="get" action="/clients" class="clients-filter-form">
+  <input
+    type="text"
+    name="q"
+    class="form-control-kibo"
+    placeholder="Rechercher par nom, prénom, email ou téléphone..."
+    value="<?= e($search) ?>"
+  >
+
+  <select name="type_id" class="form-control-kibo">
+    <option value="">Tous les types de clients</option>
+    <?php foreach ($types as $t): ?>
+      <option value="<?= (int)$t['id'] ?>" <?= ((int)$typeId === (int)$t['id']) ? 'selected' : '' ?>>
+        <?= e($t['libelle']) ?>
+      </option>
+    <?php endforeach; ?>
+  </select>
+
+  <button type="submit" class="btn-kibo">Filtrer</button>
+</form>
+
+<?php if (empty($clients)): ?>
+  <div class="kibo-card" style="text-align:center; padding:2.5rem;">
+    <p style="font-size:1.05rem; margin-bottom:1rem; color:var(--kibo-dark);">Aucun client trouvé.</p>
+    <a href="/clients" class="btn-kibo">Réinitialiser les filtres</a>
+    <a href="/clients/create" class="btn-kibo btn-kibo-primary">+ Ajouter un client</a>
+  </div>
+<?php else: ?>
+  <div class="kibo-card clients-table-wrap" style="padding:0;">
+    <table class="clients-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Nom / Prénom</th>
+          <th>Type</th>
+          <th>Téléphone</th>
+          <th>Email</th>
+          <th style="text-align:right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php foreach ($clients as $c): ?>
+        <tr>
+          <td><?= (int)$c['id'] ?></td>
+          <td><strong><?= e($c['nom']) ?></strong> <?= e($c['prenom']) ?></td>
+          <td><span class="client-badge"><?= e($c['type_libelle']) ?></span></td>
+          <td><?= e($c['telephone'] ?: '—') ?></td>
+          <td><?= e($c['email'] ?: '—') ?></td>
+          <td>
+            <div class="client-actions">
+              <a href="/clients/<?= (int)$c['id'] ?>" class="btn-kibo btn-kibo-sm">Détail</a>
+              <a href="/clients/<?= (int)$c['id'] ?>/edit" class="btn-kibo btn-kibo-sm">Modifier</a>
+              <a href="/clients/<?= (int)$c['id'] ?>/delete" class="btn-kibo btn-kibo-sm btn-kibo-danger">Supprimer</a>
+            </div>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+
+  <?php if ($totalPages > 1): ?>
+    <nav class="kibo-pagination" aria-label="Pagination clients">
+      <a class="page-link-kibo <?= $page <= 1 ? 'disabled' : '' ?>"
+         href="<?= e(pageUrl(max(1, $page - 1), $search, $typeId)) ?>">Précédent</a>
+
+      <?php for ($p = 1; $p <= $totalPages; $p++): ?>
+        <a class="page-link-kibo <?= $p === $page ? 'active' : '' ?>"
+           href="<?= e(pageUrl($p, $search, $typeId)) ?>"><?= $p ?></a>
+      <?php endfor; ?>
+
+      <a class="page-link-kibo <?= $page >= $totalPages ? 'disabled' : '' ?>"
+         href="<?= e(pageUrl(min($totalPages, $page + 1), $search, $typeId)) ?>">Suivant</a>
+    </nav>
+  <?php endif; ?>
+<?php endif; ?>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>

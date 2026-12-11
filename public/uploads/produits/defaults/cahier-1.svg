@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-labelledby="title">
+  <title id="title">Cahier 200 pages grands carreaux</title>
+  <rect width="400" height="300" rx="18" fill="#f3f6fb"/>
+  <circle cx="326" cy="70" r="44" fill="#e1edff"/>
+  <circle cx="68" cy="238" r="34" fill="#fff0e8"/>
+  <g transform="rotate(-8 202 150)">
+    <rect x="101" y="46" width="206" height="218" rx="12" fill="#d7e0ef"/>
+    <rect x="88" y="38" width="206" height="218" rx="12" fill="#e63946"/>
+    <rect x="103" y="51" width="174" height="192" rx="7" fill="#fffdf8"/>
+    <rect x="103" y="51" width="174" height="43" rx="7" fill="#1d3557"/>
+    <path d="M124 116h130M124 137h130M124 158h130M124 179h130M124 200h130" stroke="#bfd3ee" stroke-width="2"/>
+    <path d="M124 106v113" stroke="#e63946" stroke-width="2"/>
+    <rect x="142" y="61" width="111" height="23" rx="4" fill="#fff"/>
+    <text x="197" y="77" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#1d3557">KIBO • 200 PAGES</text>
+    <circle cx="91" cy="77" r="4" fill="#f4f6f9"/>
+    <circle cx="91" cy="111" r="4" fill="#f4f6f9"/>
+    <circle cx="91" cy="145" r="4" fill="#f4f6f9"/>
+    <circle cx="91" cy="179" r="4" fill="#f4f6f9"/>
+    <circle cx="91" cy="213" r="4" fill="#f4f6f9"/>
+  </g>
+  <text x="200" y="284" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#1d3557">CAHIER GRANDS CARREAUX</text>
+</svg>

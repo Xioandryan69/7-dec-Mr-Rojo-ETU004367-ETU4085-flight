@@ -100,7 +100,7 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
     <div class="sidebar-section">
       <div class="sidebar-title">Administration</div>
       <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= str_starts_with($currentUri, '/dashboard/') ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
+        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
         <li><a href="<?= $baseUrl ?>/dashboard/users" class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a></li>
       </ul>
     </div>

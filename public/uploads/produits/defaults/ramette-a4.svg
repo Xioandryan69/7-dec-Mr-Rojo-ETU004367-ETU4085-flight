@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-labelledby="title">
+  <title id="title">Ramette papier A4, 500 feuilles</title>
+  <rect width="400" height="300" rx="18" fill="#f3f6fb"/>
+  <circle cx="72" cy="70" r="38" fill="#e1edff"/>
+  <path d="M105 88h202l29 28v133H105z" fill="#d8e2ef"/>
+  <path d="M88 74h202l29 28v133H88z" fill="#fff"/>
+  <path d="M290 74v29h29" fill="#e8eef6" stroke="#cbd5e1" stroke-width="2"/>
+  <path d="M88 215h231v20H88z" fill="#e63946"/>
+  <rect x="114" y="113" width="174" height="76" rx="8" fill="#1d3557"/>
+  <text x="201" y="146" text-anchor="middle" font-family="Arial,sans-serif" font-size="25" font-weight="700" fill="#fff">PAPIER A4</text>
+  <text x="201" y="170" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#dce8f7">80 g/m² • 500 FEUILLES</text>
+  <path d="M75 238h252" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="200" y="276" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#1d3557">RAMETTE MULTI-USAGE</text>
+</svg>
