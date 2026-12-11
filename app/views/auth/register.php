@@ -1,6 +1,12 @@
 <?php
-function e($v){ return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
-function cls_invalid($errors, $field){ return ($errors[$field] ?? '') !== '' ? 'is-invalid' : ''; }
+function e($v)
+{
+  return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8');
+}
+function cls_invalid($errors, $field)
+{
+  return ($errors[$field] ?? '') !== '' ? 'is-invalid' : '';
+}
 
 require __DIR__ . '/../layout/header.php';
 ?>
