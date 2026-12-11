@@ -4,19 +4,144 @@ function pageUrl($p, $search, $typeId) {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'type_id' => $typeId], fn($x) => $x !== null && $x !== ''));
     return '/clients' . ($qs ? '?' . $qs : '');
 }
+
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Clients — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">Clients de la papeterie (<?= (int)$total ?>)</h1>
-    <a href="/clients/create" class="btn btn-primary">+ Nouveau client</a>
+
+<style>
+  .clients-filter-form {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr auto;
+    gap: 0.6rem;
+    margin-bottom: 1.25rem;
+    align-items: center;
+  }
+
+  @media (max-width: 768px) {
+    .clients-filter-form {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .clients-table-wrap {
+    overflow-x: auto;
+  }
+
+  .clients-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+
+  .clients-table th,
+  .clients-table td {
+    padding: 0.75rem 0.9rem;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .clients-table th {
+    background-color: #f8fafc;
+    color: var(--kibo-dark);
+    font-weight: 600;
+  }
+
+  .clients-table tbody tr:hover {
+    background-color: #f8fafc;
+  }
+
+  .client-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    background-color: #f1f5f9;
+    color: var(--kibo-dark);
+    border: 1px solid #cbd5e1;
+  }
+
+  .client-actions {
+    display: flex;
+    gap: 0.35rem;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .btn-kibo-sm {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .btn-kibo-danger {
+    border-color: #dc2626;
+    color: #dc2626;
+    background-color: #ffffff;
+  }
+
+  .btn-kibo-danger:hover {
+    background-color: #fef2f2;
+  }
+
+  .kibo-alert {
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    border: 1px solid #cbd5e1;
+    background-color: #f8fafc;
+    color: var(--kibo-dark);
+  }
+
+  .kibo-alert-success {
+    border-color: #86efac;
+    background-color: #dcfce7;
+    color: #166534;
+  }
+
+  .kibo-alert-danger {
+    border-color: #fca5a5;
+    background-color: #fee2e2;
+    color: #991b1b;
+  }
+
+  .kibo-pagination {
+    display: flex;
+    justify-content: center;
+    gap: 0.35rem;
+    margin-top: 1.25rem;
+    flex-wrap: wrap;
+  }
+
+  .page-link-kibo {
+    display: inline-block;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: var(--kibo-dark);
+    text-decoration: none;
+    font-size: 0.88rem;
+  }
+
+  .page-link-kibo.active {
+    font-weight: 600;
+    border-color: var(--kibo-dark);
+    background-color: #f1f5f9;
+  }
+
+  .page-link-kibo.disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+</style>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.25rem; margin:0; color:var(--kibo-dark);">
+      Clients de la papeterie (<?= (int)$total ?>) 👥
+    </h1>
+    <small style="color:var(--kibo-muted);">Recherchez, filtrez et gérez vos fiches clients.</small>
   </div>
 
   <?php if (!empty($flash)): ?>
