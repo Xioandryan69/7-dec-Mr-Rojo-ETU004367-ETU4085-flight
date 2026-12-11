@@ -79,7 +79,6 @@ class ClientController
             'errors' => [],
         ]);
     }
-
     public static function store(): void
     {
         $repo = self::makeRepo();
@@ -101,7 +100,6 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client créé avec succès.'];
         Flight::redirect('/clients/' . $newId);
     }
-
     public static function editForm(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -131,7 +129,6 @@ class ClientController
             'errors' => [],
         ]);
     }
-
     public static function update(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -164,7 +161,6 @@ class ClientController
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client mis à jour avec succès.'];
         Flight::redirect('/clients/' . (int)$id);
     }
-
     public static function confirmDelete(string $id): void
     {
         if (!ctype_digit($id)) {
@@ -181,7 +177,6 @@ class ClientController
 
         Flight::render('clients/delete', ['client' => $client]);
     }
-
     public static function destroy(string $id): void
     {
         if (!ctype_digit($id)) {
