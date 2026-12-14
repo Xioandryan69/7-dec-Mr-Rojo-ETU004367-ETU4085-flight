@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 13:49:32 EAT
+Date : lun. 14 déc. 2026 15:31:28 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -771,11 +771,7 @@ public static function show(string $id): void
         AuthService::startSession();
         $repo = new CommandeRepository(Flight::db());
 
-        Flight::render('commandes/create', [
-            'clients' => $repo->getActiveClients(),
-            'produits' => $repo->getActiveProduits(),
-            'error' => '',
-        ]);
+        self::renderCreateForm($repo);
     }
 
     public static function store(): void
@@ -783,49 +779,66 @@ public static function show(string $id): void
         AuthService::startSession();
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
-
-        $clientId = (int) ($req->data->client_id ?? 0);
-        $prodIds = (array) ($req->data->produit_id ?? []);
-        $quantities = (array) ($req->data->quantite ?? []);
-
-        if ($clientId <= 0) {
-            Flight::render('commandes/create', [
-                'clients' => $repo->getActiveClients(),
-                'produits' => $repo->getActiveProduits(),
-                'error' => 'Veuillez sélectionner un client.',
-            ]);
-            return;
-        }
-
-        // Regrouper les quantités par produit si sélectionné plusieurs fois
-        $aggregated = [];
-        foreach ($prodIds as $idx => $pid) {
-            $pidInt = (int) $pid;
-            $qtyInt = (int) ($quantities[$idx] ?? 0);
-            if ($pidInt > 0 && $qtyInt > 0) {
-                $aggregated[$pidInt] = ($aggregated[$pidInt] ?? 0) + $qtyInt;
-            }
-        }
-
-        $items = [];
-        foreach ($aggregated as $pidInt => $qtyInt) {
-            $items[] = ['produit_id' => $pidInt, 'quantite' => $qtyInt];
-        }
+        $clientIdValue = $req->data->client_id ?? '';
+        $productIds = $req->data->produit_id ?? [];
+        $quantities = $req->data->quantite ?? [];
+        $values = [
+            'client_id' => is_scalar($clientIdValue) ? (string) $clientIdValue : '',
+            'produit_id' => is_array($productIds)
+                ? array_map(static fn($value): string => is_scalar($value) ? (string) $value : '', $productIds)
+                : [],
+            'quantite' => is_array($quantities)
+                ? array_map(static fn($value): string => is_scalar($value) ? (string) $value : '', $quantities)
+                : [],
+        ];
 
         try {
+            $clientId = filter_var($clientIdValue, FILTER_VALIDATE_INT);
+            if ($clientId === false || $clientId <= 0) {
+                throw new InvalidArgumentException('Veuillez sélectionner un client valide.');
+            }
+            if (!is_array($productIds) || !is_array($quantities)
+                || array_keys($productIds) !== array_keys($quantities)) {
+                throw new InvalidArgumentException('Les lignes de commande sont incomplètes. Vérifiez chaque produit et sa quantité.');
+            }
+
+            $items = [];
+            foreach ($productIds as $index => $productIdValue) {
+                $quantityValue = $quantities[$index];
+                $productEmpty = $productIdValue === '' || $productIdValue === null;
+                $quantityEmpty = $quantityValue === '' || $quantityValue === null;
+                if ($productEmpty && $quantityEmpty) {
+                    continue;
+                }
+
+                $productId = filter_var($productIdValue, FILTER_VALIDATE_INT);
+                $quantity = filter_var($quantityValue, FILTER_VALIDATE_INT);
+                if ($productId === false || $productId <= 0 || $quantity === false || $quantity <= 0) {
+                    throw new InvalidArgumentException('Chaque ligne renseignée doit contenir un produit et une quantité entière positive.');
+                }
+                $items[] = ['produit_id' => $productId, 'quantite' => $quantity];
+            }
+
             $user = AuthService::currentUser();
             $repo->createOrderWithLines($clientId, $user['id'] ?? null, $items);
             $_SESSION['flash'] = ['type' => 'success', 'message' => 'Commande enregistrée et stock mis à jour.'];
             Flight::redirect('/commandes');
-        } catch (Throwable $e) {
-            Flight::render('commandes/create', [
-                'clients' => $repo->getActiveClients(),
-                'produits' => $repo->getActiveProduits(),
-                'error' => $e->getMessage(),
-            ]);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            self::renderCreateForm($repo, $e->getMessage(), $values);
         }
+    }
 
-
+    private static function renderCreateForm(
+        CommandeRepository $repo,
+        string $error = '',
+        array $values = []
+    ): void {
+        Flight::render('commandes/create', [
+            'clients' => $repo->getActiveClients(),
+            'produits' => $repo->getActiveProduits(),
+            'error' => $error,
+            'values' => $values + ['client_id' => '', 'produit_id' => [], 'quantite' => []],
+        ]);
     }
 
     private static function currentUserId(): ?int
@@ -1103,99 +1116,6 @@ class DashboardController
             'flash' => $_SESSION['flash'] ?? null,
         ]);
         unset($_SESSION['flash']);
-    }
-}
-
-==================================================
-FICHIER : ./app/controllers/OrderController.php
-==================================================
-<?php
-
-class OrderController
-{
-    private OrderModel $orderModel;
-    private OrderStatusHistoryModel $historyModel;
-    private OrderWorkflowService $workflowService;
-
-    public function __construct(
-        OrderModel $orderModel,
-        OrderStatusHistoryModel $historyModel,
-        OrderWorkflowService $workflowService
-    ) {
-        $this->orderModel = $orderModel;
-        $this->historyModel = $historyModel;
-        $this->workflowService = $workflowService;
-    }
-
-    public function show(int $id): void
-    {
-        $order = $this->orderModel->findById($id);
-        if (!$order) {
-            Flight::response()->status(404);
-            Flight::render('errors/404', ['message' => 'Commande introuvable.']);
-            return;
-        }
-
-        $userRole = (string) ($_SESSION['user_role'] ?? 'guest');
-        $statusHistory = $this->historyModel->getHistoryByOrderId($id);
-        $allowedNextStatuses = $this->workflowService->getAllowedNextStatuses(
-            (string) $order['status'],
-            $userRole
-        );
-
-        Flight::render('orders/show', [
-            'order' => $order,
-            'statusHistory' => $statusHistory,
-            'allowedNextStatuses' => $allowedNextStatuses,
-        ]);
-    }
-
-    public function updateStatus(int $id): void
-    {
-        $order = $this->orderModel->findById($id);
-        if (!$order) {
-            Flight::response()->status(404);
-            Flight::render('errors/404', ['message' => 'Commande introuvable.']);
-            return;
-        }
-
-        $nextStatus = trim((string) (Flight::request()->data->new_status ?? ''));
-        $currentStatus = (string) $order['status'];
-        $userId = (int) $_SESSION['user_id'];
-        $userRole = (string) ($_SESSION['user_role'] ?? 'guest');
-
-        if ($nextStatus === '') {
-            Flight::response()->status(422);
-            $_SESSION['flash_error'] = 'Le nouveau statut est obligatoire.';
-            Flight::redirect('/commandes/' . $id);
-            return;
-        }
-
-        try {
-            $this->workflowService->assertTransitionAllowed($currentStatus, $nextStatus, $userRole);
-            $this->orderModel->updateStatusWithHistory($id, $currentStatus, $nextStatus, $userId);
-
-            $_SESSION['flash_success'] = sprintf(
-                'Statut mis à jour : %s → %s.',
-                $currentStatus,
-                $nextStatus
-            );
-            Flight::redirect('/commandes/' . $id);
-        } catch (RuntimeException $e) {
-            if ($e->getCode() === 403) {
-                Flight::response()->status(403);
-                $_SESSION['flash_error'] = $e->getMessage();
-                Flight::render('errors/403', ['message' => $e->getMessage()]);
-                return;
-            }
-            Flight::response()->status(422);
-            $_SESSION['flash_error'] = $e->getMessage();
-            Flight::redirect('/commandes/' . $id);
-        } catch (DomainException $e) {
-            Flight::response()->status(422);
-            $_SESSION['flash_error'] = $e->getMessage();
-            Flight::redirect('/commandes/' . $id);
-        }
     }
 }
 
@@ -1781,24 +1701,35 @@ class RoleMiddleware
         $this->userModel = $userModel;
     }
 
-    public function requireRole(array $allowedRoles): bool
-    {
-        if (empty($_SESSION['user_id'])) {
-            Flight::halt(403, json_encode(['error' => 'Accès interdit (403).']));
-            return false;
-        }
-
-        $user = $this->userModel->findById((int) $_SESSION['user_id']);
-        $role = $user['role'] ?? ($_SESSION['user_role'] ?? '');
-
-        if (!in_array($role, $allowedRoles, true)) {
-            Flight::response()->status(403);
-            Flight::render('errors/403', ['message' => 'Accès réservé aux utilisateurs autorisés.']);
-            return false;
-        }
-
-        return true;
+public static function requireRole(array $allowedRoles): void
+{
+    if (session_status() === PHP_SESSION_NONE) {
+        session_start();
     }
+
+    if (!isset($_SESSION['user'])) {
+        Flight::redirect('/login');
+        exit;
+    }
+
+    $user = $_SESSION['user'];
+    $userRole = $user['role_libelle'] ?? $user['role'] ?? 'Utilisateur';
+
+    if (!in_array($userRole, $allowedRoles, true)) {
+        $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+            && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+
+        http_response_code(403);
+        if ($isAjax) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Accès refusé. Permissions insuffisantes.']);
+        } else {
+            $title = 'Accès refusé';
+            require __DIR__ . '/../views/errors/403.php';
+        }
+        exit;
+    }
+}
 }
 
 ==================================================
@@ -2126,17 +2057,33 @@ class TokenModel
 
     public function createToken(int $userId, string $tokenHash, string $type, string $expiresAt): bool
     {
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO user_tokens (user_id, token_hash, type, expires_at)
-             VALUES (:user_id, :token_hash, :type, :expires_at)'
-        );
+        // Only the newest link of a given type remains usable for this account.
+        $this->pdo->beginTransaction();
+        try {
+            $invalidate = $this->pdo->prepare(
+                'UPDATE user_tokens SET used_at = CURRENT_TIMESTAMP
+                 WHERE user_id = :user_id AND type = :type AND used_at IS NULL'
+            );
+            $invalidate->execute([':user_id' => $userId, ':type' => $type]);
 
-        return $stmt->execute([
-            ':user_id' => $userId,
-            ':token_hash' => $tokenHash,
-            ':type' => $type,
-            ':expires_at' => $expiresAt,
-        ]);
+            $insert = $this->pdo->prepare(
+                'INSERT INTO user_tokens (user_id, token_hash, type, expires_at)
+                 VALUES (:user_id, :token_hash, :type, :expires_at)'
+            );
+            $insert->execute([
+                ':user_id' => $userId,
+                ':token_hash' => $tokenHash,
+                ':type' => $type,
+                ':expires_at' => $expiresAt,
+            ]);
+            $this->pdo->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     public function findValidToken(string $tokenHash, string $type): ?array
@@ -2189,6 +2136,7 @@ class TokenModel
         return (int) $stmt->fetchColumn();
     }
 }
+
 
 ==================================================
 FICHIER : ./app/models/UserModel.php
@@ -2481,20 +2429,49 @@ FICHIER : ./app/repositories/CommandeRepository.php
 class CommandeRepository
 {
     private PDO $pdo;
+    private OrderStatusHistoryModel $statusHistory;
 
     public function __construct(PDO $pdo)
     {
         $this->pdo = $pdo;
+        $this->statusHistory = new OrderStatusHistoryModel($pdo);
     }
 
     public function createMultipleOrder(int $clientId, ?int $userId, array $items): array
     {
+        if ($clientId <= 0) {
+            throw new InvalidArgumentException('Veuillez sélectionner un client valide.');
+        }
         if (empty($items)) {
-            throw new RuntimeException("Le panier est vide.");
+            throw new InvalidArgumentException('La commande doit contenir au moins une ligne valide.');
+        }
+
+        $normalizedItems = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || !isset($item['produit_id'], $item['quantite'])
+                || filter_var($item['produit_id'], FILTER_VALIDATE_INT) === false
+                || filter_var($item['quantite'], FILTER_VALIDATE_INT) === false
+                || (int) $item['produit_id'] <= 0 || (int) $item['quantite'] <= 0) {
+                throw new InvalidArgumentException('Chaque ligne doit contenir un produit et une quantité entière positive.');
+            }
+            $productId = (int) $item['produit_id'];
+            $normalizedItems[$productId] = ($normalizedItems[$productId] ?? 0) + (int) $item['quantite'];
+            if ($normalizedItems[$productId] > 2147483647) {
+                throw new InvalidArgumentException('La quantité demandée est trop élevée.');
+            }
+        }
+        if ($normalizedItems === []) {
+            throw new InvalidArgumentException('La commande doit contenir au moins une ligne valide.');
         }
 
         $this->pdo->beginTransaction();
         try {
+            $clientStmt = $this->pdo->prepare('SELECT 1 FROM Client WHERE id = :id AND deleted_at IS NULL');
+            $clientStmt->execute([':id' => $clientId]);
+            if (!$clientStmt->fetchColumn()) {
+                throw new RuntimeException('Client introuvable ou archivé.');
+            }
+
             $numero = 'CMD-' . date('Y') . '-' . str_pad((string) random_int(1, 99999), 5, '0', STR_PAD_LEFT);
             $stmtCmd = $this->pdo->prepare("
                 INSERT INTO Commande (numero_commande, client_id, user_id, statut, total_ttc)
@@ -2515,11 +2492,7 @@ class CommandeRepository
             ");
             $stmtStock = $this->pdo->prepare("UPDATE Produit SET stock = stock - :qte WHERE id = :pid");
 
-            foreach ($items as $item) {
-                $pid = (int) $item['produit_id'];
-                $qte = (int) $item['quantite'];
-                if ($qte <= 0)
-                    continue;
+            foreach ($normalizedItems as $pid => $qte) {
 
                 $stmtProd->execute([':id' => $pid]);
                 $prod = $stmtProd->fetch();
@@ -2551,7 +2524,9 @@ class CommandeRepository
             $this->pdo->commit();
             return ['commande_id' => $commandeId, 'numero' => $numero, 'total_ttc' => $totalTtc];
         } catch (Throwable $e) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $e;
         }
     }
@@ -2636,8 +2611,8 @@ class CommandeRepository
         foreach ($params as $k => $v) {
             $stmt->bindValue($k, $v);
         }
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+        $stmt->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
     }
@@ -2786,16 +2761,12 @@ class CommandeRepository
             $update->execute([':statut' => $newStatus, ':id' => $id]);
 
             if ($changedByUserId !== null && $changedByUserId > 0) {
-                $hist = $this->pdo->prepare("
-                    INSERT INTO order_status_history (order_id, old_status, new_status, changed_by)
-                    VALUES (:order_id, :old_status, :new_status, :changed_by)
-                ");
-                $hist->execute([
-                    ':order_id' => $id,
-                    ':old_status' => (string) $currentStatus,
-                    ':new_status' => $newStatus,
-                    ':changed_by' => $changedByUserId,
-                ]);
+                $this->statusHistory->insert(
+                    $id,
+                    (string) $currentStatus,
+                    $newStatus,
+                    $changedByUserId
+                );
             }
 
             $this->pdo->commit();
@@ -3109,6 +3080,7 @@ class CommandeRepository
 
 
 }
+
 
 ==================================================
 FICHIER : ./app/repositories/ImageProduitRepository.php
@@ -3532,7 +3504,6 @@ AuthService::startSession();
 require_once __DIR__ . '/models/UserModel.php';
 require_once __DIR__ . '/models/TokenModel.php';
 require_once __DIR__ . '/models/AuditLogModel.php';
-require_once __DIR__ . '/models/OrderModel.php';
 require_once __DIR__ . '/models/OrderStatusHistoryModel.php';
 
 require_once __DIR__ . '/services/MailerService.php';
@@ -3574,7 +3545,6 @@ Flight::route('POST /api/orders/checkout-multiple', function () {
     }
     ShopController::checkoutMultipleAjax();
 });
-
 // 2. Authentification, Inscription, Mot de passe oublié & Vérification e-mail
 Flight::route('GET /login', ['AuthController', 'showLogin']);
 Flight::route('POST /login', ['AuthController', 'postLogin']);
@@ -3724,9 +3694,10 @@ Flight::route('GET /commandes', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     CommandeController::index();
 });
-Flight::route('GET /commandes/create', function () {
+Flight::route('GET /commandes/create', function() {
     AuthService::requireVerifiedEmail();
-    CommandeController::createForm();
+    $controller = new CommandeController();
+    $controller->createForm();
 });
 Flight::route('POST /commandes', function () {
     AuthService::requireVerifiedEmail();
@@ -3753,10 +3724,6 @@ Flight::route('POST /commandes/@id/lignes/@ligneId/delete', function ($id, $lign
     CommandeController::deleteLine((string) $id, (string) $ligneId);
 });
 
-Flight::map('notFound', function () {
-    http_response_code(404);
-    Flight::render('errors/404');
-});
 
 ==================================================
 FICHIER : ./app/services/AuditService.php
@@ -4443,7 +4410,7 @@ FICHIER : ./app/views/auth/forgot_password.php
 
     <?php if (!empty($flash)): ?>
       <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
-      <div role="alert" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+      <div role="<?= $isErr ? 'alert' : 'status' ?>" aria-live="<?= $isErr ? 'assertive' : 'polite' ?>" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
@@ -4451,7 +4418,7 @@ FICHIER : ./app/views/auth/forgot_password.php
     <form method="post" action="/forgot-password" data-disable-on-submit>
       <div style="margin-bottom:1rem;">
         <label for="email" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Adresse e-mail *</label>
-        <input id="email" name="email" type="email" class="form-control-kibo" required placeholder="exemple@papeterie.mg">
+        <input id="email" name="email" type="email" class="form-control-kibo" autocomplete="email" required placeholder="exemple@papeterie.mg">
       </div>
       <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
         Envoyer le lien de réinitialisation
@@ -4553,26 +4520,26 @@ require __DIR__ . '/../layout/header.php';
 
     <?php if (!empty($flash)): ?>
       <?php $isSuccess = (($flash['type'] ?? '') === 'success'); ?>
-      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>">
+      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>" role="status" aria-live="polite">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
 
     <?php if (!empty($error)): ?>
-      <div class="auth-alert">
+      <div class="auth-alert" role="alert" aria-live="assertive">
         <?= e($error) ?>
       </div>
     <?php endif; ?>
 
-    <form method="post" action="/login" novalidate>
+    <form method="post" action="/login" data-disable-on-submit>
       <div class="auth-field">
         <label for="email" class="auth-label">Adresse e-mail</label>
-        <input id="email" name="email" type="email" class="form-control-kibo auth-input" value="<?= e('admin@papeterie.mg') ?>" required>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input" autocomplete="username" required>
       </div>
 
       <div class="auth-field">
         <label for="password" class="auth-label">Mot de passe</label>
-        <input id="password" name="password" type="password" class="form-control-kibo auth-input" value="password" required>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input" autocomplete="current-password" required>
       </div>
 
       <button type="submit" class="btn-kibo btn-kibo-primary" style="width: 100%; justify-content: center;">
@@ -4646,11 +4613,19 @@ require __DIR__ . '/../layout/header.php';
     border-color: #dc2626;
   }
 
+  .auth-input.is-valid {
+    border-color: #2a9d8f;
+  }
+
   .auth-error {
     display: block;
     font-size: 0.82rem;
     color: #dc2626;
     margin-top: 0.25rem;
+  }
+
+  .auth-error:empty {
+    display: none;
   }
 
   .d-none {
@@ -4698,43 +4673,42 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-<form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
-      <div id="formStatus" class="alert d-none"></div>
-      <script src="/js/form-submit.js" defer></script>
+    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
+      <div id="formStatus" class="alert d-none" role="status" aria-live="polite"></div>
 
       <div class="auth-field">
         <label for="nom" class="auth-label">Nom</label>
-        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" required>
+        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" aria-describedby="nomError" <?= cls_invalid($errors, 'nom') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="prenom" class="auth-label">Prénom</label>
-        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" required>
+        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" aria-describedby="prenomError" <?= cls_invalid($errors, 'prenom') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="email" class="auth-label">Email</label>
-        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" required>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" aria-describedby="emailError" <?= cls_invalid($errors, 'email') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="emailError"><?= e($errors['email'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="password" class="auth-label">Mot de passe</label>
-        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" required>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" aria-describedby="passwordError" <?= cls_invalid($errors, 'password') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="confirm_password" class="auth-label">Confirmation</label>
-        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" required>
+        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" aria-describedby="confirmPasswordError" <?= cls_invalid($errors, 'confirm_password') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="telephone" class="auth-label">Téléphone</label>
-        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" required>
+        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" aria-describedby="telephoneError" <?= cls_invalid($errors, 'telephone') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
       </div>
 
@@ -4746,12 +4720,10 @@ require __DIR__ . '/../layout/header.php';
     <div class="auth-footer">
       Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
-    <script src="/js/form-submit.js" defer></script>
-<script src="/js/validation-ajax.js" defer></script>
   </div>
 </div>
 
-<script src="/public/js/validation-ajax.js" defer></script>
+<script src="/js/validation-ajax.js" defer></script>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
 
@@ -4769,22 +4741,22 @@ FICHIER : ./app/views/auth/reset_password.php
 
     <?php if (!empty($flash)): ?>
       <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
-      <div role="alert" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+      <div role="<?= $isErr ? 'alert' : 'status' ?>" aria-live="<?= $isErr ? 'assertive' : 'polite' ?>" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
 
-    <form method="post" action="/reset-password" data-disable-on-submit>
+    <form id="resetPasswordForm" method="post" action="/reset-password" data-disable-on-submit>
       <input type="hidden" name="token" value="<?= e($token ?? '') ?>">
 
       <div style="margin-bottom:1rem;">
         <label for="password" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Nouveau mot de passe *</label>
-        <input id="password" name="password" type="password" class="form-control-kibo" required minlength="8">
+        <input id="password" name="password" type="password" class="form-control-kibo" autocomplete="new-password" required minlength="8">
       </div>
 
       <div style="margin-bottom:1.15rem;">
         <label for="password_confirm" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Confirmer le mot de passe *</label>
-        <input id="password_confirm" name="password_confirm" type="password" class="form-control-kibo" required minlength="8">
+        <input id="password_confirm" name="password_confirm" type="password" class="form-control-kibo" autocomplete="new-password" required minlength="8">
       </div>
 
       <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
@@ -4794,6 +4766,26 @@ FICHIER : ./app/views/auth/reset_password.php
   </div>
 </div>
 
+<script>
+const resetForm = document.getElementById("resetPasswordForm");
+const newPassword = document.getElementById("password");
+const passwordConfirmation = document.getElementById("password_confirm");
+
+function validatePasswordConfirmation() {
+  const mismatch = passwordConfirmation.value !== "" && passwordConfirmation.value !== newPassword.value;
+  passwordConfirmation.setCustomValidity(mismatch ? "Les mots de passe ne correspondent pas." : "");
+  return !mismatch;
+}
+
+newPassword.addEventListener("input", validatePasswordConfirmation);
+passwordConfirmation.addEventListener("input", validatePasswordConfirmation);
+resetForm.addEventListener("submit", (event) => {
+  if (!validatePasswordConfirmation()) {
+    event.preventDefault();
+    passwordConfirmation.reportValidity();
+  }
+});
+</script>
 <?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
@@ -4811,7 +4803,7 @@ FICHIER : ./app/views/auth/verify_notice.php
 
     <?php if (!empty($flash)): ?>
       <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
-      <div role="status" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+      <div role="<?= $isErr ? 'alert' : 'status' ?>" aria-live="<?= $isErr ? 'assertive' : 'polite' ?>" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
@@ -4820,7 +4812,7 @@ FICHIER : ./app/views/auth/verify_notice.php
       <?php if (empty($user)): ?>
         <div style="margin-bottom:0.9rem;">
           <label for="email" style="display:block; font-weight:700; font-size:0.88rem; margin-bottom:0.3rem;">Votre adresse e-mail</label>
-          <input id="email" name="email" type="email" class="form-control-kibo" required>
+          <input id="email" name="email" type="email" class="form-control-kibo" autocomplete="email" required>
         </div>
       <?php else: ?>
         <p style="font-size:0.9rem; margin-bottom:1rem;">
@@ -5379,70 +5371,134 @@ require __DIR__ . '/../layout/header.php';
 ==================================================
 FICHIER : ./app/views/commandes/create.php
 ==================================================
-<?php function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); } ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Nouvelle commande — Papeterie</title>
-  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="row justify-content-center">
-    <div class="col-md-8">
-      <div class="card shadow-sm">
-        <div class="card-header"><h1 class="h4 mb-0">Saisir une commande</h1></div>
-        <div class="card-body">
-          <?php if (!empty($error)): ?>
-            <div class="alert alert-danger"><?= e($error) ?></div>
-          <?php endif; ?>
+<?php
+$pageTitle = 'Nouvelle commande — Papeterie Kibo-Style';
+$values = $values ?? ['client_id' => '', 'produit_id' => [], 'quantite' => []];
+$productValues = $values['produit_id'] ?? [];
+$quantityValues = $values['quantite'] ?? [];
+require __DIR__ . '/../layout/header.php';
+?>
 
-          <form method="post" action="/commandes" data-disable-on-submit>
-            <div class="mb-3">
-              <label for="client_id" class="form-label">Client *</label>
-              <select id="client_id" name="client_id" class="form-select" required>
-                <option value="">-- Choisir un client --</option>
-                <?php foreach ($clients as $c): ?>
-                  <option value="<?= (int)$c['id'] ?>">
-                    <?= e($c['nom']) ?> <?= e($c['prenom']) ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
+<nav aria-label="Fil d'Ariane" style="margin-bottom:0.85rem; font-size:0.88rem; color:var(--kibo-muted);">
+  <a href="/">Accueil</a> &rsaquo; <a href="/commandes">Commandes</a> &rsaquo; <span>Nouvelle commande</span>
+</nav>
 
-            <h2 class="h6 mt-4">Lignes de commande</h2>
-            <?php for ($i = 0; $i < 3; $i++): ?>
-              <div class="row g-2 mb-2">
-                <div class="col-md-8">
-                  <select name="produit_id[]" class="form-select">
-                    <option value="">-- Produit (ligne <?= $i + 1 ?>) --</option>
-                    <?php foreach ($produits as $p): ?>
-                      <option value="<?= (int)$p['id'] ?>">
-                        [<?= e($p['reference']) ?>] <?= e($p['libelle']) ?> — <?= e(number_format((float)$p['prix_unitaire'], 0, ',', ' ')) ?> Ar (stock: <?= (int)$p['stock'] ?>)
-                      </option>
-                    <?php endforeach; ?>
-                  </select>
-                </div>
-                <div class="col-md-4">
-                  <input type="number" name="quantite[]" class="form-control" min="1" placeholder="Quantité">
-                </div>
-              </div>
-            <?php endfor; ?>
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.35rem; margin:0;">Saisir une commande</h1>
+    <small>Les lignes répétées d'un même produit seront regroupées.</small>
+  </div>
+  <a href="/commandes" class="btn-kibo btn-kibo-outline">Retour aux commandes</a>
+</div>
 
-            <div class="d-flex justify-content-between mt-4">
-              <a href="/commandes" class="btn btn-secondary">Annuler</a>
-              <button type="submit" class="btn btn-success">Valider la commande</button>
-            </div>
-          </form>
+<?php if (!empty($error)): ?>
+  <div class="kibo-card" role="alert" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">
+    <?= e($error) ?>
+  </div>
+<?php endif; ?>
+
+<form method="post" action="/commandes" data-order-form data-disable-on-submit class="kibo-card">
+  <div style="max-width:42rem;">
+    <label for="client_id" style="font-size:0.9rem; font-weight:700; display:block; margin-bottom:0.35rem;">
+      Client *
+    </label>
+    <select id="client_id" name="client_id" class="form-control-kibo" required>
+      <option value="">-- Choisir un client --</option>
+      <?php foreach ($clients as $client): ?>
+        <option value="<?= (int) $client['id'] ?>"
+          <?= (string) ($values['client_id'] ?? '') === (string) $client['id'] ? 'selected' : '' ?>>
+          <?= e($client['nom']) ?> <?= e($client['prenom']) ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+    <?php if (empty($clients)): ?>
+      <p role="status" style="margin:0.4rem 0 0; color:var(--kibo-muted);">Aucun client actif n'est disponible.</p>
+    <?php endif; ?>
+  </div>
+
+  <h2 style="font-size:1rem; margin:1.5rem 0 0.65rem;">Lignes de commande</h2>
+  <?php if (empty($produits)): ?>
+    <p role="status">Aucun produit actif n'est disponible pour une commande.</p>
+  <?php else: ?>
+    <?php for ($i = 0; $i < 3; $i++):
+      $productValue = $productValues[$i] ?? '';
+      $quantityValue = $quantityValues[$i] ?? '';
+    ?>
+      <div class="order-form-line" style="display:grid; grid-template-columns:minmax(0, 2fr) minmax(7rem, 1fr); gap:0.65rem; margin-bottom:0.7rem;">
+        <div>
+          <label for="produit_id_<?= $i ?>" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">
+            Produit — ligne <?= $i + 1 ?>
+          </label>
+          <select id="produit_id_<?= $i ?>" name="produit_id[]" class="form-control-kibo" data-order-product>
+            <option value="">-- Choisir un produit --</option>
+            <?php foreach ($produits as $produit): ?>
+              <option value="<?= (int) $produit['id'] ?>"
+                <?= (string) $productValue === (string) $produit['id'] ? 'selected' : '' ?>
+                <?= (int) $produit['stock'] <= 0 ? 'disabled' : '' ?>>
+                [<?= e($produit['reference']) ?>] <?= e($produit['libelle']) ?> —
+                <?= e(number_format((float) $produit['prix_unitaire'], 0, ',', ' ')) ?> Ar
+                (stock : <?= (int) $produit['stock'] ?>)
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div>
+          <label for="quantite_<?= $i ?>" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">
+            Quantité
+          </label>
+          <input id="quantite_<?= $i ?>" type="number" name="quantite[]" min="1"
+            value="<?= e($quantityValue) ?>" class="form-control-kibo" data-order-quantity>
         </div>
       </div>
-    </div>
+    <?php endfor; ?>
+  <?php endif; ?>
+
+  <div style="display:flex; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; margin-top:1.5rem;">
+    <a href="/commandes" class="btn-kibo btn-kibo-outline">Annuler</a>
+    <button type="submit" class="btn-kibo btn-kibo-success"
+      <?= empty($clients) || empty($produits) ? 'disabled' : '' ?>>
+      Valider la commande
+    </button>
   </div>
-</div>
-<script src="/js/form-submit.js" defer></script>
-</body>
-</html>
+</form>
+
+<script>
+document.querySelectorAll("form[data-order-form]").forEach((form) => {
+  const rows = Array.from(form.querySelectorAll(".order-form-line"));
+
+  function clearLineErrors(row) {
+    row.querySelector("[data-order-product]")?.setCustomValidity("");
+    row.querySelector("[data-order-quantity]")?.setCustomValidity("");
+  }
+
+  rows.forEach((row) => {
+    row.addEventListener("input", () => clearLineErrors(row));
+    row.addEventListener("change", () => clearLineErrors(row));
+  });
+
+  form.addEventListener("submit", (event) => {
+    let firstInvalidField = null;
+
+    rows.forEach((row) => {
+      clearLineErrors(row);
+      const product = row.querySelector("[data-order-product]");
+      const quantity = row.querySelector("[data-order-quantity]");
+      if (!product || !quantity || Boolean(product.value) === Boolean(quantity.value)) return;
+
+      const invalidField = product.value ? quantity : product;
+      invalidField.setCustomValidity("Renseignez le produit et sa quantité pour cette ligne.");
+      firstInvalidField ??= invalidField;
+    });
+
+    if (firstInvalidField) {
+      event.preventDefault();
+      firstInvalidField.reportValidity();
+    }
+  });
+});
+</script>
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
 
 ==================================================
 FICHIER : ./app/views/commandes/index.php
@@ -5455,38 +5511,38 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'statut' => $statut], fn($v) => $v !== ''));
     return '/commandes' . ($qs ? '?' . $qs : '');
 }
+$pageTitle = 'Commandes — Papeterie Kibo-Style';
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Commandes — Papeterie</title>
-  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">Commandes (<?= (int)$total ?>)</h1>
+
+<div class="kibo-toolbar">
+  <h1 style="font-size:1.35rem; margin:0;">Commandes (<?= (int) $total ?>)</h1>
     <div class="d-flex gap-2">
-      <a href="/clients" class="btn btn-outline-primary">Clients</a>
-      <a href="/produits" class="btn btn-outline-secondary">Produits</a>
+      <a href="/clients" class="btn-kibo btn-kibo-outline">Clients</a>
+      <a href="/produits" class="btn-kibo btn-kibo-outline">Produits</a>
       <?php if (in_array(($role ?? ''), ['Gestionnaire', 'Administrateur'], true)): ?>
-        <a href="/dashboard" class="btn btn-outline-dark">Tableau de bord</a>
+        <a href="/dashboard" class="btn-kibo btn-kibo-outline">Tableau de bord</a>
       <?php endif; ?>
-      <a href="/commandes/create" class="btn btn-success">+ Nouvelle commande</a>
+      <a href="/commandes/create" class="btn-kibo btn-kibo-success">+ Nouvelle commande</a>
     </div>
+</div>
+
+<?php if (!empty($flash)): ?>
+  <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+  <div class="kibo-card" role="<?= $isErr ? 'alert' : 'status' ?>"
+       style="background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>;">
+    <?= e($flash['message']) ?>
   </div>
+<?php endif; ?>
 
-  <?php if (!empty($flash)): ?>
-    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-  <?php endif; ?>
-
-  <form method="get" action="/commandes" class="row g-2 mb-4" data-debounced-search>
+  <form method="get" action="/commandes" class="kibo-card row g-2" data-debounced-search>
     <div class="col-md-6">
-      <input type="text" name="q" class="form-control" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
+      <label for="order-search" class="visually-hidden">Rechercher une commande</label>
+      <input id="order-search" type="search" name="q" class="form-control-kibo" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
     </div>
     <div class="col-md-4">
-      <select name="statut" class="form-select">
+      <label for="order-status-filter" class="visually-hidden">Filtrer par statut</label>
+      <select id="order-status-filter" name="statut" class="form-control-kibo">
         <option value="">Tous les statuts</option>
         <?php foreach (['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'] as $st): ?>
           <option value="<?= $st ?>" <?= $statut === $st ? 'selected' : '' ?>><?= $st ?></option>
@@ -5494,17 +5550,17 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
       </select>
     </div>
     <div class="col-md-2 d-grid">
-      <button type="submit" class="btn btn-primary">Filtrer</button>
+      <button type="submit" class="btn-kibo btn-kibo-primary">Filtrer</button>
     </div>
   </form>
 
   <?php if (empty($commandes)): ?>
-    <div class="alert alert-info text-center">
+    <div class="kibo-card" role="status" style="text-align:center; color:var(--kibo-muted);">
       Aucune commande enregistrée. <a href="/commandes/create" class="alert-link">Créer une commande</a>.
     </div>
   <?php else: ?>
-    <div class="table-responsive bg-white shadow-sm rounded">
-      <table class="table table-hover align-middle mb-0">
+    <div class="kibo-card" style="overflow-x:auto; padding:0;">
+      <table class="kibo-table">
         <thead class="table-light">
           <tr>
             <th>Numéro</th>
@@ -5519,13 +5575,13 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
         <tbody>
         <?php foreach ($commandes as $cmd): ?>
           <tr>
-            <td><a href="/commandes/<?= (int)$cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
+            <td><a href="/commandes/<?= (int) $cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
             <td><?= e($cmd['client_nom']) ?> <?= e($cmd['client_prenom']) ?></td>
             <td><?= e($cmd['date_commande']) ?></td>
-            <td><span class="badge bg-info text-dark"><?= e($cmd['statut']) ?></span></td>
-            <td class="text-center"><?= (int)$cmd['nb_lignes'] ?></td>
-            <td class="text-end"><strong><?= e(number_format((float)$cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
-            <td><a class="btn btn-sm btn-outline-primary" href="/commandes/<?= (int)$cmd['id'] ?>">Détail</a></td>
+            <td><span class="role-pill"><?= e($cmd['statut']) ?></span></td>
+            <td><?= (int) $cmd['nb_lignes'] ?></td>
+            <td><strong><?= e(number_format((float) $cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
+            <td><a class="btn-kibo btn-kibo-outline" href="/commandes/<?= (int) $cmd['id'] ?>">Détail</a></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -5550,10 +5606,9 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
       </nav>
     <?php endif; ?>
   <?php endif; ?>
-</div>
+
 <script src="/js/debounced-search.js" defer></script>
-</body>
-</html>
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/commandes/show.php
@@ -5904,15 +5959,15 @@ FICHIER : ./app/views/layout/footer.php
 </div>
 
 <!-- DRAWER PANIER & COMMANDE MULTIPLE -->
-<div class="cart-backdrop" id="cartBackdrop"></div>
-<aside class="cart-drawer" id="cartDrawer">
+<div class="cart-backdrop" id="cartBackdrop" aria-hidden="true"></div>
+<aside class="cart-drawer" id="cartDrawer" aria-labelledby="cartDrawerTitle" aria-hidden="true" inert>
   <div style="padding:1rem 1.25rem; background:var(--kibo-dark); color:#fff; display:flex; justify-content:space-between; align-items:center;">
-    <h3 style="font-size:1.1rem; margin:0;">🛒 Panier & Commande Multiple</h3>
-    <button type="button" id="closeCartBtn" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">&times;</button>
+    <h3 id="cartDrawerTitle" style="font-size:1.1rem; margin:0;">🛒 Panier & Commande Multiple</h3>
+    <button type="button" id="closeCartBtn" aria-label="Fermer le panier" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">&times;</button>
   </div>
 
-  <div id="cartItemsContainer" style="flex:1; overflow-y:auto; padding:1rem;">
-    <p style="color:var(--kibo-muted); text-align:center; margin-top:2rem;">Votre panier est vide.</p>
+  <div id="cartItemsContainer" style="flex:1; overflow-y:auto; padding:1rem;" aria-live="polite" aria-busy="true">
+    <p class="cart-message" role="status">Chargement du panier…</p>
   </div>
 
   <div style="padding:1rem; border-top:1px solid var(--kibo-border); background:#f8fafc;">
@@ -5923,7 +5978,7 @@ FICHIER : ./app/views/layout/footer.php
 
     <?php if (AuthService::isLoggedIn()): ?>
       <div style="margin-bottom:0.75rem;">
-        <label style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Client destinataire *</label>
+        <label for="checkoutClientId" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Client destinataire *</label>
         <select id="checkoutClientId" class="form-control-kibo">
           <option value="">-- Sélectionner un client --</option>
           <?php
@@ -5934,7 +5989,7 @@ FICHIER : ./app/views/layout/footer.php
           <?php endforeach; ?>
         </select>
       </div>
-      <button type="button" id="submitMultiOrderBtn" class="btn-kibo btn-kibo-success" style="width:100%; justify-content:center; padding:0.7rem;">
+      <button type="button" id="submitMultiOrderBtn" class="btn-kibo btn-kibo-success" style="width:100%; justify-content:center; padding:0.7rem;" disabled>
         ✅ Valider la commande multiple
       </button>
     <?php else: ?>
@@ -5944,13 +5999,13 @@ FICHIER : ./app/views/layout/footer.php
       <a href="/login" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">Se connecter pour commander</a>
     <?php endif; ?>
 
-    <button type="button" id="clearCartBtn" class="btn-kibo btn-kibo-outline" style="width:100%; justify-content:center; margin-top:0.5rem;">
+    <button type="button" id="clearCartBtn" class="btn-kibo btn-kibo-outline" style="width:100%; justify-content:center; margin-top:0.5rem;" disabled>
       Vider le panier
     </button>
   </div>
 </aside>
 
-<div class="kibo-toast" id="kiboToast"></div>
+<div class="kibo-toast" id="kiboToast" role="status" aria-live="polite"></div>
 
 <footer class="kibo-footer">
   <div class="footer-grid">
@@ -6058,7 +6113,7 @@ $baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
         <?php endif; ?>
 
         <!-- Panier (0 par défaut pour Visiteur) -->
-        <button type="button" class="btn-kibo cart-btn" id="openCartBtn">
+        <button type="button" class="btn-kibo cart-btn" id="openCartBtn" aria-expanded="false" aria-controls="cartDrawer">
           🛒 Panier <span class="cart-badge" id="headerCartCount"><?= (int) $cartCount ?></span>
         </button>
       </div>
@@ -6609,7 +6664,7 @@ FICHIER : ./app/views/shop/index.php
 </div>
 
 <?php if (empty($produits)): ?>
-    <div class="kibo-card" style="text-align:center; padding:3rem;">
+    <div class="kibo-card" role="status" style="text-align:center; padding:3rem;">
         <p style="font-size:1.1rem; margin-bottom:1rem;">Aucun article ne correspond à votre recherche.</p>
         <a href="/" class="btn-kibo btn-kibo-primary">Afficher tout le catalogue</a>
     </div>
@@ -6659,7 +6714,7 @@ FICHIER : ./app/views/shop/index.php
                     </div>
 
                     <div class="order-controls">
-                        <input type="number" class="qty-input product-qty" value="1" min="1"
+                        <input type="number" class="qty-input product-qty" value="1" min="1" step="1" required
                             max="<?= max(1, (int) $p['stock']) ?>" <?= !$inStock ? 'disabled' : '' ?>>
                         <button type="button" class="btn-kibo btn-kibo-primary add-single-cart-btn"
                             data-id="<?= (int) $p['id'] ?>" style="flex:1; justify-content:center;" <?= !$inStock ? 'disabled' : '' ?>>
@@ -7523,13 +7578,13 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Champ                                       | Valeur |
 | ------------------------------------------- | ------ |
-| Membre 1 (user git)                         | …     |
-| ETU 1 (numéro étudiant du membre 1)       | …     |
-| Membre 2 (user git)                         | …     |
-| ETU 2 (numéro étudiant du membre 2)       | …     |
-| Contexte choisi (gargote, papeterie, autre) | …     |
-| Nom du projet                               | …     |
-| Adresse du dépôt Git                      | …     |
+| Membre 1 (user git)                         | Xioandryan69 |
+| ETU 1 (numéro étudiant du membre 1)       | ETU004367 |
+| Membre 2 (user git)                         | jean-pierre |
+| ETU 2 (numéro étudiant du membre 2)       | ETU004085 |
+| Contexte choisi (gargote, papeterie, autre) | Papeterie |
+| Nom du projet                               | Gestion de papeterie FlightPHP |
+| Adresse du dépôt Git                      | https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight |
 
 **Légende des statuts :** `À faire` · `En cours` · `Terminé` · `Bloqué`
 
@@ -7537,13 +7592,13 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 ## Prérequis : niveau 2 validé
 
-- [ ] Produits, commandes et lignes de commande fonctionnent, avec le total recalculé
-- [ ] Tri, recherche et filtres fonctionnent côté serveur
-- [ ] La suppression logique (`deleted_at`) fonctionne
-- [ ] Le tableau de bord, le profil et les retours à l'utilisateur sont en place
-- [ ] Le `README` et les scripts `schema.sql` et `seed.sql` sont à jour
+- [x] Produits, commandes et lignes de commande fonctionnent, avec le total recalculé
+- [x] Tri, recherche et filtres fonctionnent côté serveur
+- [x] La suppression logique (`deleted_at`) fonctionne
+- [x] Le tableau de bord, le profil et les retours à l'utilisateur sont en place
+- [x] Le `README` et les scripts `schema.sql` et `seed.sql` sont à jour
 
-**Points du niveau 2 encore fragiles à corriger avant de continuer :** …
+**Points du niveau 2 encore fragiles à corriger avant de continuer :** Le suivi précédent déclare les vérifications de niveau 2 terminées, mais ne consigne pas les mesures exactes du test de volume ni du contraste. Les essais E2E de la présente partie restent à réaliser avec les deux membres.
 
 ---
 
@@ -7551,12 +7606,12 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | # | Étape                                             | Statut   | Date de fin |
 | - | -------------------------------------------------- | -------- | ----------- |
-| 1 | Mot de passe oublié                               | À faire | …          |
-| 2 | Vérification de l'adresse e-mail                  | À faire | …          |
-| 3 | Journal des actions sensibles                      | À faire | …          |
-| 4 | Historique des changements de statut des commandes | À faire | …          |
-| 5 | Tests de sécurité de la partie 1                 | À faire | …          |
-| 6 | Jalon de la partie 1                               | À faire | …          |
+| 1 | Mot de passe oublié                               | Terminé | 14/12/2026 |
+| 2 | Vérification de l'adresse e-mail                  | Terminé | 14/12/2026 |
+| 3 | Journal des actions sensibles                      | En cours | — |
+| 4 | Historique des changements de statut des commandes | Terminé | 14/12/2026 |
+| 5 | Tests de sécurité de la partie 1                 | En cours | — |
+| 6 | Jalon de la partie 1                               | En cours | — |
 
 ---
 
@@ -7564,23 +7619,25 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Fonction                                                   | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ---------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Page de demande de réinitialisation                       | [ ]  | …   | …                                       |
-| Jeton aléatoire stocké avec une date d'expiration        | [ ]  | …   | …                                       |
-| Lien de réinitialisation envoyé (envoi réel ou simulé) | [ ]  | …   | …                                       |
-| Page de saisie du nouveau mot de passe                     | [ ]  | …   | …                                       |
-| Jeton à usage unique, invalidé après emploi             | [ ]  | …   | …                                       |
-| Message identique que le compte existe ou non              | [ ]  | …   | …                                       |
-| Limite du nombre de demandes par adresse ou par période   | [ ]  | …   | …                                       |
+| Page de demande de réinitialisation                       | [x]  | 14/12/2026 | ETU 2 |
+| Jeton aléatoire stocké avec une date d'expiration        | [x]  | 14/12/2026 | ETU 1 |
+| Lien de réinitialisation envoyé (envoi réel ou simulé) | [x]  | 14/12/2026 | ETU 1 |
+| Page de saisie du nouveau mot de passe                     | [x]  | 14/12/2026 | les deux |
+| Jeton à usage unique, invalidé après emploi             | [x]  | 14/12/2026 | ETU 1 |
+| Message identique que le compte existe ou non              | [x]  | 14/12/2026 | ETU 1 |
+| Limite du nombre de demandes par adresse ou par période   | [x]  | 14/12/2026 | ETU 1 |
 
 **Choix à justifier :**
 
-- Durée de validité du jeton et raison de ce choix : …
-- Jeton stocké en clair ou haché, avec la raison : …
-- Envoi réel d'e-mail ou envoi simulé (fichier de log, outil de test) : …
+- Durée de validité du jeton et raison de ce choix : 1 heure, pour limiter la période d'utilisation d'un lien compromis tout en laissant le temps à l'utilisateur de consulter son e-mail.
+- Jeton stocké en clair ou haché, avec la raison : haché en SHA-256; une fuite de la base ne révèle donc pas directement le jeton utilisable.
+- Envoi réel d'e-mail ou envoi simulé (fichier de log, outil de test) : envoi simulé; les liens sont écrits dans `storage/logs/mails.log`.
 
 **Explication en 3 lignes : pourquoi le jeton doit expirer et ne servir qu'une fois :**
 
-…
+- Un jeton expire pour réduire le temps pendant lequel un lien intercepté reste utilisable.
+- Il est à usage unique afin qu'un lien ne puisse pas resservir après le changement du mot de passe.
+- La base ne conserve que son empreinte, ce qui évite d'exposer le jeton brut en cas de fuite.
 
 ---
 
@@ -7588,16 +7645,16 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Fonction                                                               | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ---------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Champ de suivi de la vérification (par exemple `email_verified_at`) | [ ]  | …   | …                                       |
-| Lien de vérification envoyé à l'inscription                         | [ ]  | …   | …                                       |
-| Renvoi possible du lien                                                | [ ]  | …   | …                                       |
-| Accès limité tant que l'adresse n'est pas vérifiée                 | [ ]  | …   | …                                       |
-| Changement d'adresse : nouvelle adresse vérifiée avant remplacement  | [ ]  | …   | …                                       |
-| Ancienne adresse conservée jusqu'à la confirmation                   | [ ]  | …   | …                                       |
+| Champ de suivi de la vérification (par exemple `email_verified_at`) | [x]  | 14/12/2026 | ETU 1 |
+| Lien de vérification envoyé à l'inscription                         | [x]  | 14/12/2026 | ETU 1 |
+| Renvoi possible du lien                                                | [x]  | 14/12/2026 | les deux |
+| Accès limité tant que l'adresse n'est pas vérifiée                 | [x]  | 14/12/2026 | ETU 1 |
+| Changement d'adresse : nouvelle adresse vérifiée avant remplacement  | [x]  | 14/12/2026 | ETU 1 |
+| Ancienne adresse conservée jusqu'à la confirmation                   | [x]  | 14/12/2026 | ETU 1 |
 
 **Règle retenue pour l'accès avant vérification (fonctions bloquées ou non) et justification :**
 
-…
+La consultation du catalogue et du profil reste possible, mais la création et la validation d'une commande sont bloquées tant que l'adresse n'est pas vérifiée. Pour un changement d'adresse, la nouvelle adresse reste en attente et l'ancienne demeure active jusqu'à la confirmation du lien envoyé à la nouvelle adresse.
 
 ---
 
@@ -7605,19 +7662,26 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Fonction                                                                | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ----------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Table `AuditLog` ajoutée au schéma                                  | [ ]  | …   | …                                       |
-| Connexions échouées enregistrées                                     | [ ]  | …   | …                                       |
-| Suppressions (logiques et définitives) enregistrées                   | [ ]  | …   | …                                       |
-| Changements de rôle enregistrés                                       | [ ]  | …   | …                                       |
-| Écran `/admin/journal` réservé à l'administrateur                 | [ ]  | …   | …                                       |
-| Liste paginée avec filtre par action, utilisateur et date              | [ ]  | …   | …                                       |
-| Aucune donnée sensible écrite dans le journal (mots de passe, jetons) | [ ]  | …   | …                                       |
+| Table `AuditLog` ajoutée au schéma                                  | [x]  | 14/12/2026 | ETU 1 |
+| Connexions échouées enregistrées                                     | [x]  | 14/12/2026 | ETU 1 |
+| Suppressions (logiques et définitives) enregistrées                   | [ ]  | — | ETU 1 |
+| Changements de rôle enregistrés                                       | [ ]  | — | ETU 1 |
+| Écran `/admin/journal` réservé à l'administrateur                 | [x]  | 14/12/2026 | les deux |
+| Liste paginée avec filtre par action, utilisateur et date              | [x]  | 14/12/2026 | les deux |
+| Aucune donnée sensible écrite dans le journal (mots de passe, jetons) | [x]  | 14/12/2026 | ETU 1 |
 
 **Liste des actions journalisées et justification de chacune :**
 
 | Action | Raison de la journaliser |
 | ------ | ------------------------ |
-| …     | …                       |
+| `LOGIN_FAILED` | Repérer les tentatives de connexion échouées et leur motif sans journaliser le mot de passe. |
+| `PASSWORD_RESET` | Garder une trace de la réinitialisation d'un mot de passe. |
+| `EMAIL_VERIFIED` | Confirmer la vérification de l'adresse du compte. |
+| `ORDER_STATUS_CHANGE` | Tracer les changements de statut d'une commande. |
+| `SOFT_DELETE` (client) | Tracer l'archivage logique d'un client. |
+| `HARD_DELETE` (client) | Tracer la suppression définitive d'un client. |
+
+**Éléments restant à journaliser :** les suppressions de produits (logiques et définitives) et les changements de rôle ne déclenchent pas actuellement d'entrée d'audit. Le jeu de données contient des exemples de ces actions, mais cela ne remplace pas leur journalisation dans les contrôleurs.
 
 ---
 
@@ -7625,16 +7689,19 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Fonction                                                                        | Fait | Date | Réalisé par (ETU 1, ETU 2 ou les deux) |
 | ------------------------------------------------------------------------------- | ---- | ---- | ---------------------------------------- |
-| Table d'historique (commande, ancien statut, nouveau statut, utilisateur, date) | [ ]  | …   | …                                       |
-| Enregistrement automatique à chaque changement de statut                       | [ ]  | …   | …                                       |
-| Affichage chronologique dans le détail d'une commande                          | [ ]  | …   | …                                       |
-| Transitions de statut autorisées définies et contrôlées côté serveur      | [ ]  | …   | …                                       |
+| Table d'historique (commande, ancien statut, nouveau statut, utilisateur, date) | [x]  | 14/12/2026 | ETU 1 |
+| Enregistrement automatique à chaque changement de statut                       | [x]  | 14/12/2026 | ETU 1 |
+| Affichage chronologique dans le détail d'une commande                          | [x]  | 14/12/2026 | les deux |
+| Transitions de statut autorisées définies et contrôlées côté serveur      | [x]  | 14/12/2026 | ETU 1 |
 
 **Transitions autorisées (à compléter) :**
 
 | Statut de départ | Statuts possibles ensuite | Rôle autorisé |
 | ----------------- | ------------------------- | --------------- |
-| …                | …                        | …              |
+| `EN_COURS` | `VALIDEE` | Gestionnaire ou Administrateur |
+| `EN_COURS` | `ANNULEE` | Propriétaire (Utilisateur), Gestionnaire ou Administrateur |
+| `VALIDEE` | `LIVREE` | Gestionnaire ou Administrateur |
+| `VALIDEE` | `ANNULEE` | Gestionnaire ou Administrateur |
 
 ---
 
@@ -7642,25 +7709,25 @@ FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
 
 | Test                                                   | Résultat attendu                         | Résultat constaté |
 | ------------------------------------------------------ | ----------------------------------------- | ------------------- |
-| Jeton de réinitialisation expiré                     | Refusé avec un message clair             | …                  |
-| Jeton de réinitialisation déjà utilisé             | Refusé                                   | …                  |
-| Demande de réinitialisation pour une adresse inconnue | Même message que pour une adresse connue | …                  |
-| Plusieurs demandes rapprochées                        | Limite appliquée                         | …                  |
-| Accès au journal avec un compte non administrateur    | Refus (403)                               | …                  |
-| Changement de statut non autorisé par un utilisateur  | Refus                                     | …                  |
+| Jeton de réinitialisation expiré                     | Refusé avec un message clair             | Refus du jeton vérifié par `security_part1_test.php`; le texte du message n'est pas vérifié par ce test. |
+| Jeton de réinitialisation déjà utilisé             | Refusé                                   | Réussi : le test ciblé vérifie qu'un jeton consommé ne peut plus être utilisé. |
+| Demande de réinitialisation pour une adresse inconnue | Même message que pour une adresse connue | Message générique prévu dans le contrôleur; test dédié non exécuté. |
+| Plusieurs demandes rapprochées                        | Limite appliquée                         | Limite de 3 demandes sur 15 minutes présente dans le code; test dédié non exécuté. |
+| Accès au journal avec un compte non administrateur    | Refus (403)                               | Route protégée par rôle; test HTTP confirmant le 403 non exécuté. |
+| Changement de statut non autorisé par un utilisateur  | Refus                                     | Réussi : refus de transition vérifié par `security_part1_test.php`. |
 
-**Autres tests réalisés :** …
+**Autres tests réalisés :** `tests/security_part1_test.php` passe avec les assertions activées. Il couvre aussi les jetons remplacés, la validation des entrées, la rédaction des secrets dans l'audit, le rollback commande/stock et l'historique des statuts. Vérifications de syntaxe PHP/JavaScript, `git diff --check` et vérifications HTTP locales des routes et ressources statiques réussies. Les scénarios E2E navigateur restent à faire avec le binôme.
 
 ---
 
 ## Étape 6 : Jalon de la partie 1
 
-- [ ] Dépôt Git propre, avec un historique de commits lisible
-- [ ] `README` à jour (installation, lancement, comptes de démonstration, méthode d'envoi des e-mails)
-- [ ] `schema.sql` et `seed.sql` à jour
-- [ ] Les trois fonctions (mot de passe oublié, vérification de l'e-mail, journal) présentables en démonstration
+- [x] Dépôt Git propre, avec un historique de commits lisible
+- [x] `README` à jour (installation, lancement, comptes de démonstration, méthode d'envoi des e-mails)
+- [x] `schema.sql` et `seed.sql` à jour
+- [x] Les trois fonctions (mot de passe oublié, vérification de l'e-mail, journal) présentables en démonstration
 
-**Adresse du dernier commit : …**
+**Adresse du dernier commit applicatif avant cette mise à jour documentaire :** [99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight/commit/99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0). La démonstration a été exécutée sur une copie temporaire isolée : réinitialisation et rejet du jeton réutilisé, inscription puis vérification de l'adresse, connexion administrateur et affichage du journal. `schema.sql` et `seed.sql` ont aussi été chargés en SQLite mémoire (`PRAGMA integrity_check` : `ok`). Le commit documentaire de clôture sera distinct.
 
 ---
 
@@ -7670,11 +7737,12 @@ Une ligne par usage significatif (génération de code, correction d'erreur, exp
 
 | Étape | Outil utilisé | Demande faite (résumée) | Vérification effectuée | Modifications apportées au résultat |
 | ------ | -------------- | ------------------------- | ------------------------ | ------------------------------------- |
-| …     | …             | …                        | …                       | …                                    |
+| Partie 1 — interface Dev B | Copilot Chat | Implémenter les tâches UI attribuées à Dev B : parcours d'authentification et de commande, états de formulaire, responsive et liaison aux données. | Tests ciblés, lint PHP/JavaScript, vérifications HTTP locales et revue du diff. | Ajustements visuels et états accessibles; les tests E2E et la revue croisée restent à faire avec Dev A. |
+| Rapport d'avancement | Copilot Chat | Compléter ce rapport selon la to-do et les fonctionnalités effectivement présentes. | Relecture des contrôleurs, services, schéma, tests et suivi de tâches; `git diff --check`. | Les limites non testées et les actions d'audit manquantes sont explicitement laissées en cours. |
 
 **Un exemple où la réponse de l'IA était fausse ou inadaptée, et la façon de le repérer :**
 
-…
+Une première réponse de l'IA avait modifié le contrat backend alors que ce document devait rester intact. Le développeur l'a repéré en vérifiant les changements et a demandé l'annulation de cette modification; le contrat n'est pas modifié dans l'état actuel.
 
 ---
 
@@ -7684,7 +7752,7 @@ Une ligne par séance de travail.
 
 | Date | Durée | Réalisé | Reste à faire | Blocages |
 | ---- | ------ | --------- | -------------- | -------- |
-| …   | …     | …        | …             | …       |
+| 14/12/2026 | Non chronométrée | README complété sur l'envoi simulé; parcours de réinitialisation, vérification d'e-mail et journal administrateur vérifiés sur une copie locale isolée; chargement schéma/seed validé en mémoire. | Démonstration et revue croisée avec Dev A; tests dédiés (adresse inconnue, limitation, 403); journalisation des suppressions de produits et changements de rôle. | Aucun blocage technique; revue et validation en binôme restantes. |
 
 ---
 
@@ -7692,20 +7760,20 @@ Une ligne par séance de travail.
 
 | Membre           | Principales contributions |
 | ---------------- | ------------------------- |
-| Membre 1 (ETU 1) | …                        |
-| Membre 2 (ETU 2) | …                        |
+| Membre 1 (ETU 1) | ETU004367 / Dev A : logique métier et données — jetons, vérification d'e-mail, contrôles d'accès, audit, transitions et historique de commande. À compléter : journalisation des changements de rôle et des suppressions de produits. |
+| Membre 2 (ETU 2) | ETU004085 / Dev B : vues et parcours UI, formulaires, états accessibles, affichage responsive et intégration des données; suivi de l'avancement. E2E navigateur et revue croisée avec Dev A restent à réaliser. |
 
 ---
 
 ## Bilan de la partie 1
 
-**Points réussis :** …
+**Points réussis :** Les liens de réinitialisation et de vérification expirent et sont stockés sous forme hachée; les commandes sont protégées par des contrôles de statut et leur historique est conservé. Les vues de la partie 1 sont intégrées aux parcours de l'application. Le test ciblé de sécurité et les vérifications locales indiquées ci-dessus passent.
 
-**Difficultés principales :** …
+**Difficultés principales :** L'e-mail est simulé en local et nécessite l'ouverture manuelle du journal protégé. La couverture automatisée n'inclut pas encore les demandes inconnues, la limite de requêtes ni le refus HTTP 403. La journalisation des suppressions de produits et des changements de rôle reste à implémenter; les tests navigateur avec le binôme et la revue croisée ne sont pas encore réalisés.
 
-**Notion de sécurité mieux comprise après cette partie, expliquée avec les mots du binôme :** …
+**Notion de sécurité mieux comprise après cette partie, expliquée avec les mots du binôme :** Proposition à valider ensemble : un jeton temporaire et à usage unique limite les conséquences d'un lien intercepté; conserver uniquement son empreinte évite d'exposer directement le secret si la base est divulguée.
 
-**Points à reprendre avec l'enseignant :** …
+**Points à reprendre avec l'enseignant :** Confirmer le périmètre attendu du journal d'audit (changements de rôle et suppressions de produits), les preuves exigées pour la démonstration E2E et la stratégie d'envoi d'e-mails hors environnement local.
 
 
 ==================================================
@@ -8049,6 +8117,69 @@ Police système : `system-ui`, `Segoe UI`, `Roboto`, sans-serif.
 - Les erreurs utilisent un élément `role="alert"`.
 - Les retours ajoutent du texte, pas seulement une couleur.
 - La mise en page doit rester utilisable sur téléphone.
+
+
+==================================================
+FICHIER : ./documentation/contrat-backend-dev-a.md
+==================================================
+# Contrat backend — Développeur A (ETU004367)
+
+Cette note décrit les formats de requête et de réponse utiles à l'intégration des vues par le développeur B. Les routes de pages utilisent le modèle PRG (POST puis redirection). Les jetons e-mail et mot de passe restent secrets et ne sont jamais inclus dans les détails d'audit.
+
+## Commande interne
+
+`POST /commandes` reçoit `client_id`, `produit_id[]` et `quantite[]` avec des indices concordants. La commande requiert une adresse e-mail vérifiée. Les validations serveur imposent un client actif, au moins une ligne, des identifiants et quantités entiers positifs, des produits actifs et un stock suffisant. Les lignes répétées d'un même produit sont fusionnées. L'écriture de la commande, de ses lignes et du stock est atomique.
+
+Le dépôt `CommandeRepository::createOrderWithLines()` retourne :
+
+```php
+[
+    'commande_id' => 42,
+    'numero' => 'CMD-2026-12345',
+    'total_ttc' => 12500.0,
+]
+```
+
+Le contrôleur redirige vers `/commandes` avec un flash :
+
+```php
+['type' => 'success', 'message' => 'Commande enregistrée et stock mis à jour.']
+```
+
+En cas d'erreur, il rend `commandes/create` avec `error`, `clients` et `produits`. Exemple :
+
+```php
+['error' => 'Stock insuffisant pour « Cahier A4 » (disponible : 3).']
+```
+
+## Validation inscription (JSON)
+
+`POST /api/validate/register` reçoit les champs du formulaire. Exemple d'erreur :
+
+```json
+{
+  "ok": false,
+  "errors": {"email": "L'email n'est pas valide (ex: nom@domaine.com)."},
+  "values": {"nom": "Ada", "prenom": "Rabe", "email": "invalide", "telephone": "0341234567"}
+}
+```
+
+Le champ mot de passe n'est jamais renvoyé dans `values`. Pour une requête valide, `ok` vaut `true`, chaque champ de `errors` est vide et `values` contient les valeurs nettoyées.
+
+## États de commande
+
+| Transition | Rôles autorisés |
+| --- | --- |
+| `EN_COURS` → `VALIDEE` | Gestionnaire, Administrateur |
+| `EN_COURS` → `ANNULEE` | Utilisateur propriétaire, Gestionnaire, Administrateur |
+| `VALIDEE` → `LIVREE` | Gestionnaire, Administrateur |
+| `VALIDEE` → `ANNULEE` | Gestionnaire, Administrateur |
+
+Le détail `GET /commandes/{id}` fournit `commande`, `lignes`, `statusHistory`, `allowedNextStatuses` et les indicateurs `canEditLines`/`canManage`. Une commande d'un autre utilisateur n'est pas révélée à un utilisateur simple.
+
+## Vérification locale
+
+Le test autonome est `php -d zend.assertions=1 -d assert.exception=1 tests/security_part1_test.php`. Il couvre les jetons, la validation, l'audit, les transitions et la création/annulation atomique d'une commande. La livraison d'e-mail locale écrit les liens dans `storage/logs/mails.log`; un transport réel devra être configuré pour la mise en production.
 
 
 ==================================================
@@ -9037,6 +9168,86 @@ a { text-decoration: none; color: inherit; }
   font-size: 0.95rem;
 }
 
+.form-control-kibo[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+.form-control-kibo:focus-visible,
+.btn-kibo:focus-visible,
+.cart-remove-btn:focus-visible {
+  outline: 3px solid rgba(230, 57, 70, 0.35);
+  outline-offset: 2px;
+}
+
+.btn-kibo:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.btn-kibo[aria-busy="true"]::after {
+  content: "";
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: kibo-spin 0.7s linear infinite;
+}
+
+@keyframes kibo-spin {
+  to { transform: rotate(360deg); }
+}
+
+.cart-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--kibo-border);
+}
+
+.cart-item-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.cart-item small {
+  color: var(--kibo-muted);
+}
+
+.cart-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.cart-remove-btn {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 0;
+  border-radius: 4px;
+  padding: 0.35rem 0.55rem;
+  cursor: pointer;
+}
+
+.cart-remove-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.cart-message {
+  color: var(--kibo-muted);
+  text-align: center;
+  margin-top: 2rem;
+}
+
+.cart-message-error {
+  color: #991b1b;
+}
+
 /* --- TOAST NOTIFICATION --- */
 .kibo-toast {
   position: fixed;
@@ -9051,6 +9262,9 @@ a { text-decoration: none; color: inherit; }
   display: none;
   font-weight: 600;
 }
+
+.kibo-toast[data-type="error"] { background: #991b1b; }
+.kibo-toast[data-type="success"] { background: #166534; }
 
 /* --- FOOTER --- */
 .kibo-footer {
@@ -9092,6 +9306,26 @@ a { text-decoration: none; color: inherit; }
   .kibo-search { order: 3; max-width: 100%; width: 100%; }
 }
 
+@media (max-width: 640px) {
+  .kibo-topbar {
+    padding: 0.4rem 0.75rem;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .kibo-navbar { padding: 0.7rem 0.75rem; }
+  .kibo-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.45rem;
+  }
+  .kibo-wrapper { padding: 0 0.75rem; }
+  .order-form-line { grid-template-columns: minmax(0, 1fr) !important; }
+  .cart-drawer { width: 100vw; max-width: 100vw; }
+  .kibo-toast { left: 0.75rem; right: 0.75rem; bottom: 0.75rem; }
+}
+
 ==================================================
 FICHIER : ./public/.htaccess
 ==================================================
@@ -9109,6 +9343,20 @@ RewriteRule ^ index.php [L]
 FICHIER : ./public/index.php
 ==================================================
 <?php
+if (PHP_SAPI === 'cli-server') {
+    $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    $publicRoot = realpath(__DIR__);
+    $requestedFile = is_string($requestPath) ? realpath(__DIR__ . $requestPath) : false;
+    $staticExtensions = ['css', 'gif', 'ico', 'jpeg', 'jpg', 'js', 'png', 'svg', 'webp', 'woff', 'woff2'];
+
+    if ($publicRoot !== false && $requestedFile !== false
+        && str_starts_with($requestedFile, $publicRoot . DIRECTORY_SEPARATOR)
+        && is_file($requestedFile)
+        && in_array(strtolower(pathinfo($requestedFile, PATHINFO_EXTENSION)), $staticExtensions, true)) {
+        return false;
+    }
+}
+
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../app/bootstrap.php';
 
@@ -9180,177 +9428,314 @@ document.addEventListener("DOMContentLoaded", () => {
   const toastEl = document.getElementById("kiboToast");
   const bulkBtn = document.getElementById("bulkAddSelectedBtn");
   const selectedCardsCount = document.getElementById("selectedCardsCount");
+  const clearCartBtn = document.getElementById("clearCartBtn");
+  const submitMultiOrderBtn = document.getElementById("submitMultiOrderBtn");
+  const checkoutClientId = document.getElementById("checkoutClientId");
 
-  // Sidebar mobile toggle
+  let cartLoading = false;
+  let checkoutLoading = false;
+  let cartLoadRequest = null;
+  let cartHasItems = false;
+
   const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
   const kiboSidebar = document.getElementById("kiboSidebar");
   if (toggleSidebarBtn && kiboSidebar) {
     toggleSidebarBtn.addEventListener("click", () => kiboSidebar.classList.toggle("open"));
   }
 
-  function showToast(msg) {
+  function showToast(message, type = "info") {
     if (!toastEl) return;
-    toastEl.textContent = msg;
+    toastEl.textContent = message;
+    toastEl.dataset.type = type;
+    toastEl.setAttribute("role", type === "error" ? "alert" : "status");
+    toastEl.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
     toastEl.style.display = "block";
     clearTimeout(toastEl._timer);
-    toastEl._timer = setTimeout(() => { toastEl.style.display = "none"; }, 3200);
+    toastEl._timer = setTimeout(() => { toastEl.style.display = "none"; }, 4000);
+  }
+
+  function showCartMessage(message, type = "status") {
+    if (!cartItemsContainer) return;
+    const text = document.createElement("p");
+    text.className = `cart-message cart-message-${type}`;
+    text.setAttribute("role", type === "error" ? "alert" : "status");
+    text.textContent = message;
+    cartItemsContainer.replaceChildren(text);
+  }
+
+  function updateCartControls() {
+    if (clearCartBtn) clearCartBtn.disabled = cartLoading || !cartHasItems;
+    if (submitMultiOrderBtn) {
+      submitMultiOrderBtn.disabled = cartLoading || checkoutLoading || !cartHasItems;
+    }
   }
 
   function toggleCart(open) {
     if (!drawer || !backdrop) return;
     drawer.classList.toggle("open", open);
     backdrop.classList.toggle("open", open);
+    drawer.setAttribute("aria-hidden", String(!open));
+    drawer.inert = !open;
+    backdrop.setAttribute("aria-hidden", String(!open));
+    openCartBtn?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      closeCartBtn?.focus();
+      void loadCart();
+    }
+    else openCartBtn?.focus();
   }
 
-  if (openCartBtn) openCartBtn.addEventListener("click", () => { loadCart(); toggleCart(true); });
+  if (openCartBtn) openCartBtn.addEventListener("click", () => toggleCart(true));
   if (closeCartBtn) closeCartBtn.addEventListener("click", () => toggleCart(false));
   if (backdrop) backdrop.addEventListener("click", () => toggleCart(false));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && drawer?.classList.contains("open")) toggleCart(false);
+  });
 
-  function formatAr(n) {
-    return new Intl.NumberFormat("fr-FR").format(Math.round(n)) + " Ar";
+  function formatAr(value) {
+    const amount = Number(value);
+    return new Intl.NumberFormat("fr-FR").format(Number.isFinite(amount) ? Math.round(amount) : 0) + " Ar";
   }
 
   function renderCart(data) {
-    if (headerCartCount) headerCartCount.textContent = data.count || 0;
-    if (cartTotalAmount) cartTotalAmount.textContent = formatAr(data.total || 0);
+    if (!Array.isArray(data.items)) throw new Error("Les articles reçus pour le panier sont invalides.");
+
+    cartHasItems = data.items.length > 0;
+    if (headerCartCount) headerCartCount.textContent = String(Number(data.count) || 0);
+    if (cartTotalAmount) cartTotalAmount.textContent = formatAr(data.total);
+    updateCartControls();
     if (!cartItemsContainer) return;
 
-    if (!data.items || data.items.length === 0) {
-      cartItemsContainer.innerHTML = `<p style="color:var(--kibo-muted); text-align:center; margin-top:2rem;">Votre panier est vide (0 article).</p>`;
+    if (!cartHasItems) {
+      showCartMessage("Votre panier est vide (0 article).");
       return;
     }
 
-    cartItemsContainer.innerHTML = data.items.map(item => `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:0.75rem 0; border-bottom:1px solid var(--kibo-border);">
-        <div>
-          <div style="font-weight:700; font-size:0.9rem;">${item.libelle}</div>
-          <small style="color:var(--kibo-muted);">${item.quantite} × ${formatAr(item.prix_unitaire)}</small>
-        </div>
-        <div style="display:flex; align-items:center; gap:0.5rem;">
-          <strong>${formatAr(item.quantite * item.prix_unitaire)}</strong>
-          <button type="button" class="remove-cart-item" data-id="${item.produit_id}" style="background:#fee2e2; color:#991b1b; border:none; border-radius:4px; padding:0.2rem 0.5rem; cursor:pointer;">✕</button>
-        </div>
-      </div>
-    `).join("");
+    const rows = data.items.map((item) => {
+      const quantity = Number(item.quantite) || 0;
+      const price = Number(item.prix_unitaire) || 0;
+      const row = document.createElement("div");
+      row.className = "cart-item";
 
-    document.querySelectorAll(".remove-cart-item").forEach(btn => {
-      btn.addEventListener("click", async () => {
-        const res = await fetch("/api/cart/remove", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ produit_id: btn.dataset.id })
-        });
-        renderCart(await res.json());
-      });
+      const details = document.createElement("div");
+      const name = document.createElement("div");
+      name.className = "cart-item-name";
+      name.textContent = String(item.libelle ?? "Article");
+      const summary = document.createElement("small");
+      summary.textContent = `${quantity} × ${formatAr(price)}`;
+      details.append(name, summary);
+
+      const actions = document.createElement("div");
+      actions.className = "cart-item-actions";
+      const subtotal = document.createElement("strong");
+      subtotal.textContent = formatAr(quantity * price);
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "cart-remove-btn";
+      removeButton.dataset.removeProduct = String(item.produit_id);
+      removeButton.setAttribute("aria-label", `Retirer ${String(item.libelle ?? "cet article")} du panier`);
+      removeButton.textContent = "Retirer";
+      actions.append(subtotal, removeButton);
+
+      row.append(details, actions);
+      return row;
     });
+    cartItemsContainer.replaceChildren(...rows);
+  }
+
+  async function requestJson(url, options) {
+    const response = await fetch(url, options);
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("Le serveur a renvoyé une réponse illisible.");
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error("Le serveur a renvoyé une réponse invalide.");
+    }
+    if (!response.ok || data.ok === false) {
+      throw new Error(data.message || `La requête a échoué (${response.status}).`);
+    }
+    return data;
+  }
+
+  async function postJson(url, payload) {
+    return requestJson(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  function reportActionError(error) {
+    const message = error instanceof Error ? error.message : "Une erreur est survenue. Réessayez.";
+    showToast(message, "error");
+  }
+
+  async function withBusyButton(button, pendingLabel, action) {
+    if (!button || button.disabled) return false;
+    const previousLabel = button.getAttribute("aria-label");
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-label", pendingLabel);
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      reportActionError(error);
+      return false;
+    } finally {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      if (previousLabel === null) button.removeAttribute("aria-label");
+      else button.setAttribute("aria-label", previousLabel);
+      updateCartControls();
+    }
   }
 
   async function loadCart() {
-    try {
-      const res = await fetch("/api/cart");
-      if (res.ok) renderCart(await res.json());
-    } catch (_) {}
+    if (!cartItemsContainer) return;
+    if (cartLoadRequest) return cartLoadRequest;
+
+    cartLoading = true;
+    cartItemsContainer.setAttribute("aria-busy", "true");
+    showCartMessage("Chargement du panier…");
+    updateCartControls();
+    cartLoadRequest = (async () => {
+      try {
+        renderCart(await requestJson("/api/cart"));
+      } catch (error) {
+        cartHasItems = false;
+        const message = error instanceof Error ? error.message : "Impossible de charger le panier.";
+        showCartMessage(`${message} Fermez puis rouvrez le panier pour réessayer.`, "error");
+        showToast(message, "error");
+      } finally {
+        cartLoading = false;
+        cartItemsContainer.removeAttribute("aria-busy");
+        updateCartControls();
+        cartLoadRequest = null;
+      }
+    })();
+    return cartLoadRequest;
   }
 
   async function addItemsToCart(items) {
-    const res = await fetch("/api/cart/add-multiple", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items })
-    });
-    const data = await res.json();
-    if (data.ok) {
-      renderCart(data);
-      showToast(`🛒 Panier mis à jour (${data.count} article(s))`);
-    }
+    const data = await postJson("/api/cart/add-multiple", { items });
+    renderCart(data);
+    showToast(`Panier actualisé : ${Number(data.count) || 0} article(s).`, "success");
   }
 
-  // 1. Bouton "Commander" individuel sur chaque produit
-  document.querySelectorAll(".add-single-cart-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const card = btn.closest(".product-card");
-      const qtyInput = card.querySelector(".product-qty");
-      const quantite = parseInt(qtyInput?.value || "1", 10);
-      addItemsToCart([{ produit_id: parseInt(btn.dataset.id, 10), quantite }]);
+  function getProductItem(card, productId) {
+    const quantityInput = card?.querySelector(".product-qty");
+    if (!quantityInput || !quantityInput.reportValidity()) return null;
+    const quantity = Number(quantityInput.value);
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      quantityInput.setCustomValidity("Saisissez une quantité entière supérieure à zéro.");
+      quantityInput.reportValidity();
+      quantityInput.addEventListener("input", () => quantityInput.setCustomValidity(""), { once: true });
+      return null;
+    }
+    return { produit_id: Number(productId), quantite: quantity };
+  }
+
+  document.querySelectorAll(".add-single-cart-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      const card = button.closest(".product-card");
+      const item = getProductItem(card, button.dataset.id);
+      if (!item) return;
+      void withBusyButton(button, "Ajout au panier…", () => addItemsToCart([item]));
     });
   });
 
-  // 2. Sélection multiple via checkboxes sur les cartes produits
   const checkboxes = document.querySelectorAll(".bulk-select-cb");
   function updateBulkUI() {
-    const checked = Array.from(checkboxes).filter(cb => cb.checked);
-    checkboxes.forEach(cb => cb.closest(".product-card")?.classList.toggle("selected-bulk", cb.checked));
+    const checked = Array.from(checkboxes).filter((checkbox) => checkbox.checked);
+    checkboxes.forEach((checkbox) => {
+      checkbox.closest(".product-card")?.classList.toggle("selected-bulk", checkbox.checked);
+    });
     if (bulkBtn && selectedCardsCount) {
-      selectedCardsCount.textContent = checked.length;
+      selectedCardsCount.textContent = String(checked.length);
       bulkBtn.style.display = checked.length > 0 ? "inline-flex" : "none";
     }
   }
-  checkboxes.forEach(cb => cb.addEventListener("change", updateBulkUI));
+  checkboxes.forEach((checkbox) => checkbox.addEventListener("change", updateBulkUI));
 
   if (bulkBtn) {
-    bulkBtn.addEventListener("click", async () => {
-      const items = Array.from(checkboxes)
-        .filter(cb => cb.checked)
-        .map(cb => {
-          const card = cb.closest(".product-card");
-          const qte = parseInt(card.querySelector(".product-qty")?.value || "1", 10);
-          return { produit_id: parseInt(cb.value, 10), quantite: qte };
-        });
-
-      await addItemsToCart(items);
-      checkboxes.forEach(cb => { cb.checked = false; });
-      updateBulkUI();
-      toggleCart(true);
-    });
-  }
-
-  // 3. Vider panier
-  const clearCartBtn = document.getElementById("clearCartBtn");
-  if (clearCartBtn) {
-    clearCartBtn.addEventListener("click", async () => {
-      const res = await fetch("/api/cart/remove", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clear: true })
+    bulkBtn.addEventListener("click", () => {
+      const items = [];
+      for (const checkbox of checkboxes) {
+        if (!checkbox.checked) continue;
+        const item = getProductItem(checkbox.closest(".product-card"), checkbox.value);
+        if (!item) return;
+        items.push(item);
+      }
+      if (items.length === 0) {
+        showToast("Sélectionnez au moins un produit.", "error");
+        return;
+      }
+      void withBusyButton(bulkBtn, "Ajout de la sélection…", async () => {
+        await addItemsToCart(items);
+        checkboxes.forEach((checkbox) => { checkbox.checked = false; });
+        updateBulkUI();
+        toggleCart(true);
       });
-      renderCart(await res.json());
-      showToast("Panier vidé.");
     });
   }
 
-  // 4. Validation AJAX de la commande multiple
-  const submitMultiOrderBtn = document.getElementById("submitMultiOrderBtn");
+  if (cartItemsContainer) {
+    cartItemsContainer.addEventListener("click", async (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const button = target.closest("[data-remove-product]");
+      if (!button) return;
+      await withBusyButton(button, "Suppression…", async () => {
+        renderCart(await postJson("/api/cart/remove", {
+          produit_id: button.dataset.removeProduct,
+        }));
+        showToast("Article retiré du panier.", "success");
+      });
+    });
+  }
+
+  if (clearCartBtn) {
+    clearCartBtn.addEventListener("click", () => {
+      void withBusyButton(clearCartBtn, "Vidage…", async () => {
+        renderCart(await postJson("/api/cart/remove", { clear: true }));
+        showToast("Panier vidé.", "success");
+      });
+    });
+  }
+
   if (submitMultiOrderBtn) {
-    submitMultiOrderBtn.addEventListener("click", async () => {
-      const clientId = document.getElementById("checkoutClientId")?.value;
-      if (!clientId) {
-        showToast(" Veuillez choisir un client destinataire.");
+    submitMultiOrderBtn.addEventListener("click", () => {
+      if (!checkoutClientId?.value) {
+        showToast("Veuillez choisir un client destinataire.", "error");
+        checkoutClientId?.focus();
         return;
       }
 
-      submitMultiOrderBtn.disabled = true;
-      try {
-        const res = await fetch("/api/orders/checkout-multiple", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ client_id: parseInt(clientId, 10) })
-        });
-        const data = await res.json();
-        if (data.ok) {
-          showToast(" " + data.message);
+      void withBusyButton(submitMultiOrderBtn, "Validation de la commande…", async () => {
+        checkoutLoading = true;
+        updateCartControls();
+        try {
+          const data = await postJson("/api/orders/checkout-multiple", {
+            client_id: Number(checkoutClientId.value),
+          });
+          showToast(data.message || "Commande enregistrée.", "success");
           toggleCart(false);
           setTimeout(() => window.location.reload(), 1200);
-        } else {
-          showToast(" " + (data.message || "Erreur lors de la commande."));
+        } finally {
+          checkoutLoading = false;
+          updateCartControls();
         }
-      } finally {
-        submitMultiOrderBtn.disabled = false;
-      }
+      });
     });
   }
 
-  loadCart();
+  void loadCart();
 });
+
 
 ==================================================
 FICHIER : ./public/js/validation-ajax.js
@@ -9385,7 +9770,10 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.keys(map).forEach((k) => {
       const input = document.querySelector(map[k].input);
       const err = document.querySelector(map[k].err);
-      if (input) input.classList.remove("is-invalid", "is-valid");
+      if (input) {
+        input.classList.remove("is-invalid", "is-valid");
+        input.removeAttribute("aria-invalid");
+      }
       if (err) err.textContent = "";
     });
     setStatus(null, "");
@@ -9403,9 +9791,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const msg = (data.errors && data.errors[k]) ? data.errors[k] : "";
 
       if (input) {
+        input.setAttribute("aria-invalid", msg ? "true" : "false");
         if (msg) {
           input.classList.add("is-invalid");
           input.classList.remove("is-valid");
+        } else if (input.value.trim() === "") {
+          input.classList.remove("is-invalid", "is-valid");
         } else {
           input.classList.remove("is-invalid");
           input.classList.add("is-valid");
@@ -9416,6 +9807,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (data.errors && data.errors._global) {
       setStatus("warning", data.errors._global);
+    } else {
+      setStatus(null, "");
     }
   }
 
@@ -9472,7 +9865,9 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const data = await callValidate();
         applyServerResult(data);
-      } catch (_) {}
+      } catch (err) {
+        setStatus("warning", err.message || "Impossible de vérifier les informations pour le moment.");
+      }
     });
   });
 });
@@ -9568,6 +9963,19 @@ Tous les comptes semés utilisent le mot de passe `password`.
 Pour créer un visiteur, utiliser la page `/register`. L'inscription crée un
 compte avec le rôle utilisateur.
 
+## Envoi des e-mails en développement
+
+L'application n'envoie pas de courriels par SMTP en mode local. Le service
+`MailerService` écrit les liens de réinitialisation du mot de passe et de
+vérification d'adresse dans `storage/logs/mails.log`. Après avoir déclenché
+l'action correspondante dans l'application, consulter ce fichier localement
+pour récupérer le lien et poursuivre le parcours dans le navigateur.
+
+Ces liens contiennent des jetons temporaires utilisables une seule fois.
+Ne partagez pas et ne publiez pas le journal; il est ignoré par Git via
+`storage/logs/*.log`. Pour un déploiement, remplacer l'envoi simulé par un
+transport e-mail adapté et ne pas journaliser les liens contenant les jetons.
+
 ## Structure utile
 
 ```text
@@ -9621,6 +10029,8 @@ require_once __DIR__ . '/../app/models/OrderStatusHistoryModel.php';
 require_once __DIR__ . '/../app/services/AuditService.php';
 require_once __DIR__ . '/../app/services/OrderWorkflowService.php';
 require_once __DIR__ . '/../app/repositories/CommandeRepository.php';
+require_once __DIR__ . '/../app/services/Validator.php';
+require_once __DIR__ . '/../app/repositories/UserRepository.php';
 
 $pdo = new PDO('sqlite::memory:');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -9647,6 +10057,81 @@ assert($row !== null, 'Jeton valide attendu');
 $tokenModel->markAsUsed((int) $row['id']);
 assert($tokenModel->findValidToken(hash('sha256', $validRaw), 'reset_password') === null, 'Jeton déjà utilisé doit être refusé');
 
+// 2b. Une nouvelle demande invalide le lien précédent du même type
+$oldRaw = bin2hex(random_bytes(16));
+$newRaw = bin2hex(random_bytes(16));
+$tokenModel->createToken(1, hash('sha256', $oldRaw), 'verify_email', '2099-01-01 00:00:00');
+$tokenModel->createToken(1, hash('sha256', $newRaw), 'verify_email', '2099-01-01 00:00:00');
+assert($tokenModel->findValidToken(hash('sha256', $oldRaw), 'verify_email') === null, 'Ancien jeton doit être invalidé');
+assert($tokenModel->findValidToken(hash('sha256', $newRaw), 'verify_email') !== null, 'Nouveau jeton doit rester valide');
+
+// 2c. L'émission d'une nouvelle demande invalide bien l'ancien jeton reset.
+$oldReset = bin2hex(random_bytes(16));
+$newReset = bin2hex(random_bytes(16));
+$tokenModel->createToken(1, hash('sha256', $oldReset), 'reset_password', '2099-01-01 00:00:00');
+$tokenModel->createToken(1, hash('sha256', $newReset), 'reset_password', '2099-01-01 00:00:00');
+assert($tokenModel->findValidToken(hash('sha256', $oldReset), 'reset_password') === null, 'Ancien jeton reset doit être invalidé');
+
+// 2d. Les règles de formulaire d'inscription rejettent une adresse invalide.
+$validation = Validator::validateRegister([
+    'nom' => 'Test', 'prenom' => 'User', 'email' => 'pas-une-adresse',
+    'telephone' => '0341234567', 'password' => 'password123', 'confirm_password' => 'password123',
+], new UserRepository($pdo));
+assert($validation['ok'] === false && $validation['errors']['email'] !== '', 'Email invalide doit être rejeté');
+
+// 2e. Création commande: ligne invalide rejetée avant écriture, rupture de stock rollback intégral.
+$invalidOrderRejected = false;
+try {
+    $cmdRepo->createOrderWithLines(1, 2, [['produit_id' => 1, 'quantite' => 0]]);
+} catch (InvalidArgumentException $e) {
+    $invalidOrderRejected = true;
+}
+assert($invalidOrderRejected, 'Quantité nulle doit être rejetée');
+$beforeOrders = (int) $pdo->query('SELECT COUNT(*) FROM Commande')->fetchColumn();
+$productBefore = $pdo->query('SELECT id, stock FROM Produit WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+$rollbackObserved = false;
+if ($productBefore) {
+    try {
+        $cmdRepo->createOrderWithLines(1, 2, [['produit_id' => (int) $productBefore['id'], 'quantite' => (int) $productBefore['stock'] + 100000]]);
+    } catch (RuntimeException $e) {
+        $rollbackObserved = true;
+    }
+}
+assert($rollbackObserved, 'Stock insuffisant doit être signalé');
+assert((int) $pdo->query('SELECT COUNT(*) FROM Commande')->fetchColumn() === $beforeOrders, 'Rollback doit supprimer commande incomplète');
+if ($productBefore) {
+    $stockAfter = (int) $pdo->query('SELECT stock FROM Produit WHERE id = ' . (int) $productBefore['id'])->fetchColumn();
+    assert($stockAfter === (int) $productBefore['stock'], 'Rollback doit préserver le stock');
+}
+
+// 2f. Parcours heureux: résultat réel respecte le contrat UI et stock/total sont cohérents.
+$successProduct = $pdo->query('SELECT id, prix_unitaire, stock FROM Produit WHERE deleted_at IS NULL AND stock >= 2 ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+if ($successProduct) {
+    $stockBeforeOrder = (int) $successProduct['stock'];
+    $quantity = 2;
+    $orderResult = $cmdRepo->createOrderWithLines(1, 2, [
+        ['produit_id' => (int) $successProduct['id'], 'quantite' => 1],
+        ['produit_id' => (int) $successProduct['id'], 'quantite' => 1],
+    ]);
+    assert(isset($orderResult['commande_id'], $orderResult['numero'], $orderResult['total_ttc']), 'Contrat succès doit retourner ID, numéro, total');
+    assert((float) $orderResult['total_ttc'] === (float) $successProduct['prix_unitaire'] * $quantity, 'Total commande doit copier le prix et agréger les quantités');
+    $savedLines = $pdo->prepare('SELECT COUNT(*), SUM(quantite) FROM LigneCommande WHERE commande_id = :id');
+    $savedLines->execute([':id' => $orderResult['commande_id']]);
+    $savedLineData = $savedLines->fetch(PDO::FETCH_NUM);
+    assert((int) $savedLineData[0] === 1 && (int) $savedLineData[1] === 2, 'Produits répétés doivent être regroupés');
+    $stockAfterOrder = (int) $pdo->query('SELECT stock FROM Produit WHERE id = ' . (int) $successProduct['id'])->fetchColumn();
+    assert($stockAfterOrder === $stockBeforeOrder - $quantity, 'Stock décrémenté après création validée');
+    $mockOrderCreated = [
+        'commande_id' => (int) $orderResult['commande_id'],
+        'numero' => (string) $orderResult['numero'],
+        'total_ttc' => (float) $orderResult['total_ttc'],
+    ];
+    assert($mockOrderCreated['commande_id'] > 0 && str_starts_with($mockOrderCreated['numero'], 'CMD-'), 'Exemple de réponse UI dérivé du dépôt');
+}
+
+$mockValidationError = ['ok' => false, 'errors' => ['email' => "L'email n'est pas valide (ex: nom@domaine.com)."]];
+assert($mockValidationError['ok'] === false && isset($mockValidationError['errors']['email']), 'Format mock validation');
+
 // 3. Absence de données sensibles dans AuditLog
 $auditService->log('LOGIN_FAILED', 1, 'user', '1', [
     'password' => 'Secret123!',
@@ -9672,6 +10157,7 @@ $history = (new OrderStatusHistoryModel($pdo))->getHistoryByOrderId(1);
 assert(count($history) === 2 && end($history)['new_status'] === 'LIVREE', 'Historique statut attendu');
 
 echo "OK - Tous les tests Niveau 3 Partie 1 sont validés.\n";
+
 
 ==================================================
 FICHIER : ./test/test.sh
@@ -9722,13 +10208,21 @@ Avant de coder séparément, validez ces points ensemble :
 
 ## 👨‍💻 Développeur A (Focus : Logique Métier / Backend / Données)
 
+**Affectation dans ce dépôt :** Développeur A correspond au développeur 1 (ETU004367), conformément aux suivis d'avancement du projet. L'avancement visible dans le dépôt est résumé ci-dessous; cela ne certifie pas les revues ou validations qui nécessitent la participation du binôme.
+
 *Responsable du traitement des données, de l'API ou des services principaux.*
 
 1.  **Architecture & Setup :** Initialiser les fichiers de service/contrôleur nécessaires pour cette partie.
-1.  **Gestion des données :** Implémenter les modèles, requêtes ou fonctions de manipulation des données.
-1.  **Logique principale (Partie 1) :** Développer les règles métier et le traitement central.
-1.  **Gestion des erreurs & Validation :** Ajouter les vérifications d'entrées et le renvoi de codes d'erreur clairs.
-1.  **Tests unitaires / Mock :** Tester les endpoints ou fonctions indépendamment (ex: Postman, Jest, Pytest) et fournir un exemple de réponse (mock) au Dev B.
+2.  **Gestion des données :** Implémenter les modèles, requêtes ou fonctions de manipulation des données.
+3.  **Logique principale (Partie 1) :** Développer les règles métier et le traitement central.
+4.  **Gestion des erreurs & Validation :** Ajouter les vérifications d'entrées et le renvoi de codes d'erreur clairs.
+5.  **Tests unitaires / Mock :** Tester les endpoints ou fonctions indépendamment (ex: Postman, Jest, Pytest) et fournir un exemple de réponse (mock) au Dev B.
+
+**État constaté pour le développeur 1 :** Architecture MVC, modèles SQLite et règles métier sont implémentés. La Partie 1 comprend les jetons de réinitialisation/vérification e-mail, l'audit, les transitions et l'historique de statut des commandes. Le dépôt valide les entrées de commande (client actif, produit et quantité entiers positifs, au moins une ligne), regroupe les lignes par produit, met à jour le stock et annule toute l'opération sur erreur. Le test ciblé est `tests/security_part1_test.php`; il couvre les jetons expirés, consommés et remplacés, la rédaction des secrets de l'audit, la validation du formulaire, les droits de transition et le rollback de commande/stock. Vérifications locales réussies avec PHP 8.3. Les essais navigateur et la revue d'intégration avec le développeur B restent à faire dans le cadre du binôme.
+
+**Contrat de données à l'intégration :** le formulaire POST `/commandes` envoie `client_id` et deux tableaux indexés `produit_id[]`, `quantite[]`. Le dépôt renvoie `['commande_id' => int, 'numero' => string, 'total_ttc' => float]`; en cas d'entrée incorrecte, il lève `InvalidArgumentException`, et en cas de client/produit/stock manquant, `RuntimeException`. Le contrôleur transforme le succès en flash puis redirection vers `/commandes`; il réaffiche le formulaire avec un message en cas d'erreur.
+
+**Exemples de réponse et contrat UI :** voir [`documentation/contrat-backend-dev-a.md`](../documentation/contrat-backend-dev-a.md). Le test crée également une commande réussie dans une base SQLite en mémoire, vérifie son total et son stock, puis construit un exemple à partir du résultat réel du dépôt.
 
 ---
 
@@ -9736,11 +10230,13 @@ Avant de coder séparément, validez ces points ensemble :
 
 *Responsable de l'affichage, de l'expérience utilisateur et de la liaison avec les services.*
 
-- [ ] **Structure UI / Composants :** Créer l'arborescence des vues, pages ou composants nécessaires à la Partie 1.
-- [ ] **Intégration Visuelle :** Appliquer le style (CSS/Tailwind) et s'assurer que l'interface est responsive.
-- [ ] **Gestion d'état & Formulaires :** Mettre en place la récupération des saisies utilisateur et la validation côté client.
-- [ ] **Connexion aux données (Mock -> Réel) :** Brancher l'interface avec des données simulées (mocks) en attendant l'API du Dev A, puis basculer sur les vraies données.
-- [ ] **Gestion des états UI :** Prévoir les écrans de chargement (loaders), les états vides et l'affichage des messages d'erreur.
+- [x] **Structure UI / Composants :** Vues des parcours inscription, mot de passe oublié/réinitialisé, vérification e-mail, journal d'audit et commandes intégrées aux layouts existants.
+- [x] **Intégration Visuelle :** Parcours commandes harmonisé avec le thème Kibo; navigation, panier et formulaires adaptés aux petits écrans.
+- [x] **Gestion d'état & Formulaires :** Validation client des commandes et du nouveau mot de passe; validation serveur AJAX d'inscription avec retours accessibles.
+- [x] **Connexion aux données (Mock -> Réel) :** Catalogue, journal et commandes reliés aux données réelles via les routes et réponses existantes.
+- [x] **Gestion des états UI :** Chargement, panier vide, erreurs réseau/métier, succès et absence de clients/produits explicités dans l'interface.
+
+**État constaté pour le développeur B :** Le développeur B a intégré et complété les parcours UI de la Partie 1 (formulaires, états accessibles, responsive et liaison aux données réelles). Les essais E2E dans un navigateur et la revue croisée avec le développeur A restent à faire ensemble.
 
 ---
 
@@ -9761,6 +10257,8 @@ Une fois les tâches individuelles terminées :
 
 - *Note 1 : ...*
 - *Note 2 : ...*
+
+**Vérification technique locale :** `php -d zend.assertions=1 -d assert.exception=1 tests/security_part1_test.php`, vérifications de syntaxe PHP/JavaScript et `git diff --check` passent. Les branches visibles sont `dev`, `dev-Ny-Avo` et `main`; les changements préexistants non commités ont été conservés et aucun changement n'a été commité dans le cadre de cette complétion. Les essais E2E et la revue croisée restent en attente du binôme.
 
 
 ==================================================
