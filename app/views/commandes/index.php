@@ -6,38 +6,38 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
     $qs = http_build_query(array_filter(['page' => $p, 'q' => $search, 'statut' => $statut], fn($v) => $v !== ''));
     return '/commandes' . ($qs ? '?' . $qs : '');
 }
+$pageTitle = 'Commandes — Papeterie Kibo-Style';
+require __DIR__ . '/../layout/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8">
-  <title>Commandes — Papeterie</title>
-  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
-</head>
-<body class="bg-light">
-<div class="container py-4">
-  <div class="d-flex justify-content-between align-items-center mb-3">
-    <h1 class="h3 mb-0">Commandes (<?= (int)$total ?>)</h1>
+
+<div class="kibo-toolbar">
+  <h1 style="font-size:1.35rem; margin:0;">Commandes (<?= (int) $total ?>)</h1>
     <div class="d-flex gap-2">
-      <a href="/clients" class="btn btn-outline-primary">Clients</a>
-      <a href="/produits" class="btn btn-outline-secondary">Produits</a>
+      <a href="/clients" class="btn-kibo btn-kibo-outline">Clients</a>
+      <a href="/produits" class="btn-kibo btn-kibo-outline">Produits</a>
       <?php if (in_array(($role ?? ''), ['Gestionnaire', 'Administrateur'], true)): ?>
-        <a href="/dashboard" class="btn btn-outline-dark">Tableau de bord</a>
+        <a href="/dashboard" class="btn-kibo btn-kibo-outline">Tableau de bord</a>
       <?php endif; ?>
-      <a href="/commandes/create" class="btn btn-success">+ Nouvelle commande</a>
+      <a href="/commandes/create" class="btn-kibo btn-kibo-success">+ Nouvelle commande</a>
     </div>
+</div>
+
+<?php if (!empty($flash)): ?>
+  <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+  <div class="kibo-card" role="<?= $isErr ? 'alert' : 'status' ?>"
+       style="background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>;">
+    <?= e($flash['message']) ?>
   </div>
+<?php endif; ?>
 
-  <?php if (!empty($flash)): ?>
-    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
-  <?php endif; ?>
-
-  <form method="get" action="/commandes" class="row g-2 mb-4" data-debounced-search>
+  <form method="get" action="/commandes" class="kibo-card row g-2" data-debounced-search>
     <div class="col-md-6">
-      <input type="text" name="q" class="form-control" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
+      <label for="order-search" class="visually-hidden">Rechercher une commande</label>
+      <input id="order-search" type="search" name="q" class="form-control-kibo" placeholder="Rechercher par numéro de commande ou client..." value="<?= e($search) ?>">
     </div>
     <div class="col-md-4">
-      <select name="statut" class="form-select">
+      <label for="order-status-filter" class="visually-hidden">Filtrer par statut</label>
+      <select id="order-status-filter" name="statut" class="form-control-kibo">
         <option value="">Tous les statuts</option>
         <?php foreach (['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'] as $st): ?>
           <option value="<?= $st ?>" <?= $statut === $st ? 'selected' : '' ?>><?= $st ?></option>
@@ -45,17 +45,17 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
       </select>
     </div>
     <div class="col-md-2 d-grid">
-      <button type="submit" class="btn btn-primary">Filtrer</button>
+      <button type="submit" class="btn-kibo btn-kibo-primary">Filtrer</button>
     </div>
   </form>
 
   <?php if (empty($commandes)): ?>
-    <div class="alert alert-info text-center">
+    <div class="kibo-card" role="status" style="text-align:center; color:var(--kibo-muted);">
       Aucune commande enregistrée. <a href="/commandes/create" class="alert-link">Créer une commande</a>.
     </div>
   <?php else: ?>
-    <div class="table-responsive bg-white shadow-sm rounded">
-      <table class="table table-hover align-middle mb-0">
+    <div class="kibo-card" style="overflow-x:auto; padding:0;">
+      <table class="kibo-table">
         <thead class="table-light">
           <tr>
             <th>Numéro</th>
@@ -70,13 +70,13 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
         <tbody>
         <?php foreach ($commandes as $cmd): ?>
           <tr>
-            <td><a href="/commandes/<?= (int)$cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
+            <td><a href="/commandes/<?= (int) $cmd['id'] ?>"><strong><?= e($cmd['numero_commande']) ?></strong></a></td>
             <td><?= e($cmd['client_nom']) ?> <?= e($cmd['client_prenom']) ?></td>
             <td><?= e($cmd['date_commande']) ?></td>
-            <td><span class="badge bg-info text-dark"><?= e($cmd['statut']) ?></span></td>
-            <td class="text-center"><?= (int)$cmd['nb_lignes'] ?></td>
-            <td class="text-end"><strong><?= e(number_format((float)$cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
-            <td><a class="btn btn-sm btn-outline-primary" href="/commandes/<?= (int)$cmd['id'] ?>">Détail</a></td>
+            <td><span class="role-pill"><?= e($cmd['statut']) ?></span></td>
+            <td><?= (int) $cmd['nb_lignes'] ?></td>
+            <td><strong><?= e(number_format((float) $cmd['total_ttc'], 0, ',', ' ')) ?> Ar</strong></td>
+            <td><a class="btn-kibo btn-kibo-outline" href="/commandes/<?= (int) $cmd['id'] ?>">Détail</a></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -101,7 +101,6 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
       </nav>
     <?php endif; ?>
   <?php endif; ?>
-</div>
+
 <script src="/js/debounced-search.js" defer></script>
-</body>
-</html>
+<?php require __DIR__ . '/../layout/footer.php'; ?>

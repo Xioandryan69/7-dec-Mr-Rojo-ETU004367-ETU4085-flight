@@ -124,11 +124,7 @@ public static function show(string $id): void
         AuthService::startSession();
         $repo = new CommandeRepository(Flight::db());
 
-        Flight::render('commandes/create', [
-            'clients' => $repo->getActiveClients(),
-            'produits' => $repo->getActiveProduits(),
-            'error' => '',
-        ]);
+        self::renderCreateForm($repo);
     }
 
     public static function store(): void
@@ -136,49 +132,66 @@ public static function show(string $id): void
         AuthService::startSession();
         $repo = new CommandeRepository(Flight::db());
         $req = Flight::request();
-
-        $clientId = (int) ($req->data->client_id ?? 0);
-        $prodIds = (array) ($req->data->produit_id ?? []);
-        $quantities = (array) ($req->data->quantite ?? []);
-
-        if ($clientId <= 0) {
-            Flight::render('commandes/create', [
-                'clients' => $repo->getActiveClients(),
-                'produits' => $repo->getActiveProduits(),
-                'error' => 'Veuillez sélectionner un client.',
-            ]);
-            return;
-        }
-
-        // Regrouper les quantités par produit si sélectionné plusieurs fois
-        $aggregated = [];
-        foreach ($prodIds as $idx => $pid) {
-            $pidInt = (int) $pid;
-            $qtyInt = (int) ($quantities[$idx] ?? 0);
-            if ($pidInt > 0 && $qtyInt > 0) {
-                $aggregated[$pidInt] = ($aggregated[$pidInt] ?? 0) + $qtyInt;
-            }
-        }
-
-        $items = [];
-        foreach ($aggregated as $pidInt => $qtyInt) {
-            $items[] = ['produit_id' => $pidInt, 'quantite' => $qtyInt];
-        }
+        $clientIdValue = $req->data->client_id ?? '';
+        $productIds = $req->data->produit_id ?? [];
+        $quantities = $req->data->quantite ?? [];
+        $values = [
+            'client_id' => is_scalar($clientIdValue) ? (string) $clientIdValue : '',
+            'produit_id' => is_array($productIds)
+                ? array_map(static fn($value): string => is_scalar($value) ? (string) $value : '', $productIds)
+                : [],
+            'quantite' => is_array($quantities)
+                ? array_map(static fn($value): string => is_scalar($value) ? (string) $value : '', $quantities)
+                : [],
+        ];
 
         try {
+            $clientId = filter_var($clientIdValue, FILTER_VALIDATE_INT);
+            if ($clientId === false || $clientId <= 0) {
+                throw new InvalidArgumentException('Veuillez sélectionner un client valide.');
+            }
+            if (!is_array($productIds) || !is_array($quantities)
+                || array_keys($productIds) !== array_keys($quantities)) {
+                throw new InvalidArgumentException('Les lignes de commande sont incomplètes. Vérifiez chaque produit et sa quantité.');
+            }
+
+            $items = [];
+            foreach ($productIds as $index => $productIdValue) {
+                $quantityValue = $quantities[$index];
+                $productEmpty = $productIdValue === '' || $productIdValue === null;
+                $quantityEmpty = $quantityValue === '' || $quantityValue === null;
+                if ($productEmpty && $quantityEmpty) {
+                    continue;
+                }
+
+                $productId = filter_var($productIdValue, FILTER_VALIDATE_INT);
+                $quantity = filter_var($quantityValue, FILTER_VALIDATE_INT);
+                if ($productId === false || $productId <= 0 || $quantity === false || $quantity <= 0) {
+                    throw new InvalidArgumentException('Chaque ligne renseignée doit contenir un produit et une quantité entière positive.');
+                }
+                $items[] = ['produit_id' => $productId, 'quantite' => $quantity];
+            }
+
             $user = AuthService::currentUser();
             $repo->createOrderWithLines($clientId, $user['id'] ?? null, $items);
             $_SESSION['flash'] = ['type' => 'success', 'message' => 'Commande enregistrée et stock mis à jour.'];
             Flight::redirect('/commandes');
-        } catch (Throwable $e) {
-            Flight::render('commandes/create', [
-                'clients' => $repo->getActiveClients(),
-                'produits' => $repo->getActiveProduits(),
-                'error' => $e->getMessage(),
-            ]);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            self::renderCreateForm($repo, $e->getMessage(), $values);
         }
+    }
 
-
+    private static function renderCreateForm(
+        CommandeRepository $repo,
+        string $error = '',
+        array $values = []
+    ): void {
+        Flight::render('commandes/create', [
+            'clients' => $repo->getActiveClients(),
+            'produits' => $repo->getActiveProduits(),
+            'error' => $error,
+            'values' => $values + ['client_id' => '', 'produit_id' => [], 'quantite' => []],
+        ]);
     }
 
     private static function currentUserId(): ?int

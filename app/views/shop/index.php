@@ -33,7 +33,7 @@
 </div>
 
 <?php if (empty($produits)): ?>
-    <div class="kibo-card" style="text-align:center; padding:3rem;">
+    <div class="kibo-card" role="status" style="text-align:center; padding:3rem;">
         <p style="font-size:1.1rem; margin-bottom:1rem;">Aucun article ne correspond à votre recherche.</p>
         <a href="/" class="btn-kibo btn-kibo-primary">Afficher tout le catalogue</a>
     </div>
@@ -83,7 +83,7 @@
                     </div>
 
                     <div class="order-controls">
-                        <input type="number" class="qty-input product-qty" value="1" min="1"
+                        <input type="number" class="qty-input product-qty" value="1" min="1" step="1" required
                             max="<?= max(1, (int) $p['stock']) ?>" <?= !$inStock ? 'disabled' : '' ?>>
                         <button type="button" class="btn-kibo btn-kibo-primary add-single-cart-btn"
                             data-id="<?= (int) $p['id'] ?>" style="flex:1; justify-content:center;" <?= !$inStock ? 'disabled' : '' ?>>

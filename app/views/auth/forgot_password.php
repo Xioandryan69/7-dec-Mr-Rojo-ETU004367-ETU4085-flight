@@ -9,7 +9,7 @@
 
     <?php if (!empty($flash)): ?>
       <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
-      <div role="alert" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+      <div role="<?= $isErr ? 'alert' : 'status' ?>" aria-live="<?= $isErr ? 'assertive' : 'polite' ?>" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
@@ -17,7 +17,7 @@
     <form method="post" action="/forgot-password" data-disable-on-submit>
       <div style="margin-bottom:1rem;">
         <label for="email" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Adresse e-mail *</label>
-        <input id="email" name="email" type="email" class="form-control-kibo" required placeholder="exemple@papeterie.mg">
+        <input id="email" name="email" type="email" class="form-control-kibo" autocomplete="email" required placeholder="exemple@papeterie.mg">
       </div>
       <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
         Envoyer le lien de réinitialisation

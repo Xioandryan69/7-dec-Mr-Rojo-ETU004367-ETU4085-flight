@@ -2,15 +2,15 @@
 </div>
 
 <!-- DRAWER PANIER & COMMANDE MULTIPLE -->
-<div class="cart-backdrop" id="cartBackdrop"></div>
-<aside class="cart-drawer" id="cartDrawer">
+<div class="cart-backdrop" id="cartBackdrop" aria-hidden="true"></div>
+<aside class="cart-drawer" id="cartDrawer" aria-labelledby="cartDrawerTitle" aria-hidden="true" inert>
   <div style="padding:1rem 1.25rem; background:var(--kibo-dark); color:#fff; display:flex; justify-content:space-between; align-items:center;">
-    <h3 style="font-size:1.1rem; margin:0;">🛒 Panier & Commande Multiple</h3>
-    <button type="button" id="closeCartBtn" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">&times;</button>
+    <h3 id="cartDrawerTitle" style="font-size:1.1rem; margin:0;">🛒 Panier & Commande Multiple</h3>
+    <button type="button" id="closeCartBtn" aria-label="Fermer le panier" style="background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer;">&times;</button>
   </div>
 
-  <div id="cartItemsContainer" style="flex:1; overflow-y:auto; padding:1rem;">
-    <p style="color:var(--kibo-muted); text-align:center; margin-top:2rem;">Votre panier est vide.</p>
+  <div id="cartItemsContainer" style="flex:1; overflow-y:auto; padding:1rem;" aria-live="polite" aria-busy="true">
+    <p class="cart-message" role="status">Chargement du panier…</p>
   </div>
 
   <div style="padding:1rem; border-top:1px solid var(--kibo-border); background:#f8fafc;">
@@ -21,7 +21,7 @@
 
     <?php if (AuthService::isLoggedIn()): ?>
       <div style="margin-bottom:0.75rem;">
-        <label style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Client destinataire *</label>
+        <label for="checkoutClientId" style="font-size:0.82rem; font-weight:700; display:block; margin-bottom:0.25rem;">Client destinataire *</label>
         <select id="checkoutClientId" class="form-control-kibo">
           <option value="">-- Sélectionner un client --</option>
           <?php
@@ -32,7 +32,7 @@
           <?php endforeach; ?>
         </select>
       </div>
-      <button type="button" id="submitMultiOrderBtn" class="btn-kibo btn-kibo-success" style="width:100%; justify-content:center; padding:0.7rem;">
+      <button type="button" id="submitMultiOrderBtn" class="btn-kibo btn-kibo-success" style="width:100%; justify-content:center; padding:0.7rem;" disabled>
         ✅ Valider la commande multiple
       </button>
     <?php else: ?>
@@ -42,13 +42,13 @@
       <a href="/login" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">Se connecter pour commander</a>
     <?php endif; ?>
 
-    <button type="button" id="clearCartBtn" class="btn-kibo btn-kibo-outline" style="width:100%; justify-content:center; margin-top:0.5rem;">
+    <button type="button" id="clearCartBtn" class="btn-kibo btn-kibo-outline" style="width:100%; justify-content:center; margin-top:0.5rem;" disabled>
       Vider le panier
     </button>
   </div>
 </aside>
 
-<div class="kibo-toast" id="kiboToast"></div>
+<div class="kibo-toast" id="kiboToast" role="status" aria-live="polite"></div>
 
 <footer class="kibo-footer">
   <div class="footer-grid">

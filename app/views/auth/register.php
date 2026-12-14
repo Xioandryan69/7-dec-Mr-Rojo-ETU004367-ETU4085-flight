@@ -53,11 +53,19 @@ require __DIR__ . '/../layout/header.php';
     border-color: #dc2626;
   }
 
+  .auth-input.is-valid {
+    border-color: #2a9d8f;
+  }
+
   .auth-error {
     display: block;
     font-size: 0.82rem;
     color: #dc2626;
     margin-top: 0.25rem;
+  }
+
+  .auth-error:empty {
+    display: none;
   }
 
   .d-none {
@@ -105,43 +113,42 @@ require __DIR__ . '/../layout/header.php';
       <div class="alert alert-success">Inscription réussie ✅</div>
     <?php endif; ?>
 
-<form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
-      <div id="formStatus" class="alert d-none"></div>
-      <script src="/js/form-submit.js" defer></script>
+    <form id="registerForm" method="post" action="/register" novalidate data-disable-on-submit>
+      <div id="formStatus" class="alert d-none" role="status" aria-live="polite"></div>
 
       <div class="auth-field">
         <label for="nom" class="auth-label">Nom</label>
-        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" required>
+        <input id="nom" name="nom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'nom') ?>" value="<?= e($values['nom'] ?? '') ?>" aria-describedby="nomError" <?= cls_invalid($errors, 'nom') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="nomError"><?= e($errors['nom'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="prenom" class="auth-label">Prénom</label>
-        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" required>
+        <input id="prenom" name="prenom" class="form-control-kibo auth-input <?= cls_invalid($errors, 'prenom') ?>" value="<?= e($values['prenom'] ?? '') ?>" aria-describedby="prenomError" <?= cls_invalid($errors, 'prenom') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="prenomError"><?= e($errors['prenom'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="email" class="auth-label">Email</label>
-        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" required>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input <?= cls_invalid($errors, 'email') ?>" value="<?= e($values['email'] ?? '') ?>" aria-describedby="emailError" <?= cls_invalid($errors, 'email') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="emailError"><?= e($errors['email'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="password" class="auth-label">Mot de passe</label>
-        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" required>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'password') ?>" aria-describedby="passwordError" <?= cls_invalid($errors, 'password') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="passwordError"><?= e($errors['password'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="confirm_password" class="auth-label">Confirmation</label>
-        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" required>
+        <input id="confirm_password" name="confirm_password" type="password" class="form-control-kibo auth-input <?= cls_invalid($errors, 'confirm_password') ?>" aria-describedby="confirmPasswordError" <?= cls_invalid($errors, 'confirm_password') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="confirmPasswordError"><?= e($errors['confirm_password'] ?? '') ?></div>
       </div>
 
       <div class="auth-field">
         <label for="telephone" class="auth-label">Téléphone</label>
-        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" required>
+        <input id="telephone" name="telephone" class="form-control-kibo auth-input <?= cls_invalid($errors, 'telephone') ?>" value="<?= e($values['telephone'] ?? '') ?>" aria-describedby="telephoneError" <?= cls_invalid($errors, 'telephone') ? 'aria-invalid="true"' : '' ?> required>
         <div class="invalid-feedback auth-error" id="telephoneError"><?= e($errors['telephone'] ?? '') ?></div>
       </div>
 
@@ -153,11 +160,9 @@ require __DIR__ . '/../layout/header.php';
     <div class="auth-footer">
       Déjà inscrit ? <a href="/login">Se connecter</a>
     </div>
-    <script src="/js/form-submit.js" defer></script>
-<script src="/js/validation-ajax.js" defer></script>
   </div>
 </div>
 
-<script src="/public/js/validation-ajax.js" defer></script>
+<script src="/js/validation-ajax.js" defer></script>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>

@@ -28,7 +28,10 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.keys(map).forEach((k) => {
       const input = document.querySelector(map[k].input);
       const err = document.querySelector(map[k].err);
-      if (input) input.classList.remove("is-invalid", "is-valid");
+      if (input) {
+        input.classList.remove("is-invalid", "is-valid");
+        input.removeAttribute("aria-invalid");
+      }
       if (err) err.textContent = "";
     });
     setStatus(null, "");
@@ -46,9 +49,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const msg = (data.errors && data.errors[k]) ? data.errors[k] : "";
 
       if (input) {
+        input.setAttribute("aria-invalid", msg ? "true" : "false");
         if (msg) {
           input.classList.add("is-invalid");
           input.classList.remove("is-valid");
+        } else if (input.value.trim() === "") {
+          input.classList.remove("is-invalid", "is-valid");
         } else {
           input.classList.remove("is-invalid");
           input.classList.add("is-valid");
@@ -59,6 +65,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (data.errors && data.errors._global) {
       setStatus("warning", data.errors._global);
+    } else {
+      setStatus(null, "");
     }
   }
 
@@ -115,7 +123,9 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const data = await callValidate();
         applyServerResult(data);
-      } catch (_) {}
+      } catch (err) {
+        setStatus("warning", err.message || "Impossible de vérifier les informations pour le moment.");
+      }
     });
   });
 });

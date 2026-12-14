@@ -71,7 +71,7 @@ $baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
         <?php endif; ?>
 
         <!-- Panier (0 par défaut pour Visiteur) -->
-        <button type="button" class="btn-kibo cart-btn" id="openCartBtn">
+        <button type="button" class="btn-kibo cart-btn" id="openCartBtn" aria-expanded="false" aria-controls="cartDrawer">
           🛒 Panier <span class="cart-badge" id="headerCartCount"><?= (int) $cartCount ?></span>
         </button>
       </div>

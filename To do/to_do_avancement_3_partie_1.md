@@ -38,13 +38,13 @@ Avant de coder séparément, validez ces points ensemble :
 
 *Responsable de l'affichage, de l'expérience utilisateur et de la liaison avec les services.*
 
-- [ ] **Structure UI / Composants :** Créer l'arborescence des vues, pages ou composants nécessaires à la Partie 1.
-- [ ] **Intégration Visuelle :** Appliquer le style (CSS/Tailwind) et s'assurer que l'interface est responsive.
-- [ ] **Gestion d'état & Formulaires :** Mettre en place la récupération des saisies utilisateur et la validation côté client.
-- [ ] **Connexion aux données (Mock -> Réel) :** Brancher l'interface avec des données simulées (mocks) en attendant l'API du Dev A, puis basculer sur les vraies données.
-- [ ] **Gestion des états UI :** Prévoir les écrans de chargement (loaders), les états vides et l'affichage des messages d'erreur.
+- [x] **Structure UI / Composants :** Vues des parcours inscription, mot de passe oublié/réinitialisé, vérification e-mail, journal d'audit et commandes intégrées aux layouts existants.
+- [x] **Intégration Visuelle :** Parcours commandes harmonisé avec le thème Kibo; navigation, panier et formulaires adaptés aux petits écrans.
+- [x] **Gestion d'état & Formulaires :** Validation client des commandes et du nouveau mot de passe; validation serveur AJAX d'inscription avec retours accessibles.
+- [x] **Connexion aux données (Mock -> Réel) :** Catalogue, journal et commandes reliés aux données réelles via les routes et réponses existantes.
+- [x] **Gestion des états UI :** Chargement, panier vide, erreurs réseau/métier, succès et absence de clients/produits explicités dans l'interface.
 
-**État constaté pour le développeur B :** Les vues des parcours avancés et les messages associés existent dans le dépôt, mais leur réalisation par le développeur B n'est pas attribuée ni validée par une revue croisée. À confirmer avec le binôme.
+**État constaté pour le développeur B :** Le développeur B a intégré et complété les parcours UI de la Partie 1 (formulaires, états accessibles, responsive et liaison aux données réelles). Les essais E2E dans un navigateur et la revue croisée avec le développeur A restent à faire ensemble.
 
 ---
 
@@ -66,4 +66,4 @@ Une fois les tâches individuelles terminées :
 - *Note 1 : ...*
 - *Note 2 : ...*
 
-**Vérification technique locale :** Syntaxe PHP contrôlée pour contrôleurs, modèles, services et dépôts; `php -d zend.assertions=1 -d assert.exception=1 tests/security_part1_test.php` passe. `git diff --check` est utilisé pour détecter les erreurs d'espacement. Les branches visibles sont `dev`, `dev-Ny-Avo` et `main`; l'arbre de travail comporte des changements préexistants non commités, donc aucun changement n'a été écrasé ni commité dans le cadre de cette complétion.
+**Vérification technique locale :** `php -d zend.assertions=1 -d assert.exception=1 tests/security_part1_test.php`, vérifications de syntaxe PHP/JavaScript et `git diff --check` passent. Les branches visibles sont `dev`, `dev-Ny-Avo` et `main`; les changements préexistants non commités ont été conservés et aucun changement n'a été commité dans le cadre de cette complétion. Les essais E2E et la revue croisée restent en attente du binôme.

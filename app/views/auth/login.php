@@ -82,26 +82,26 @@ require __DIR__ . '/../layout/header.php';
 
     <?php if (!empty($flash)): ?>
       <?php $isSuccess = (($flash['type'] ?? '') === 'success'); ?>
-      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>">
+      <div class="auth-alert <?= $isSuccess ? 'auth-alert-success' : '' ?>" role="status" aria-live="polite">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
 
     <?php if (!empty($error)): ?>
-      <div class="auth-alert">
+      <div class="auth-alert" role="alert" aria-live="assertive">
         <?= e($error) ?>
       </div>
     <?php endif; ?>
 
-    <form method="post" action="/login" novalidate>
+    <form method="post" action="/login" data-disable-on-submit>
       <div class="auth-field">
         <label for="email" class="auth-label">Adresse e-mail</label>
-        <input id="email" name="email" type="email" class="form-control-kibo auth-input" value="<?= e('admin@papeterie.mg') ?>" required>
+        <input id="email" name="email" type="email" class="form-control-kibo auth-input" autocomplete="username" required>
       </div>
 
       <div class="auth-field">
         <label for="password" class="auth-label">Mot de passe</label>
-        <input id="password" name="password" type="password" class="form-control-kibo auth-input" value="password" required>
+        <input id="password" name="password" type="password" class="form-control-kibo auth-input" autocomplete="current-password" required>
       </div>
 
       <button type="submit" class="btn-kibo btn-kibo-primary" style="width: 100%; justify-content: center;">

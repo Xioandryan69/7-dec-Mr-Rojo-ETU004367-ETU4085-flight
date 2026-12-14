@@ -10,7 +10,7 @@
 
     <?php if (!empty($flash)): ?>
       <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
-      <div role="status" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+      <div role="<?= $isErr ? 'alert' : 'status' ?>" aria-live="<?= $isErr ? 'assertive' : 'polite' ?>" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
         <?= e($flash['message'] ?? '') ?>
       </div>
     <?php endif; ?>
@@ -19,7 +19,7 @@
       <?php if (empty($user)): ?>
         <div style="margin-bottom:0.9rem;">
           <label for="email" style="display:block; font-weight:700; font-size:0.88rem; margin-bottom:0.3rem;">Votre adresse e-mail</label>
-          <input id="email" name="email" type="email" class="form-control-kibo" required>
+          <input id="email" name="email" type="email" class="form-control-kibo" autocomplete="email" required>
         </div>
       <?php else: ?>
         <p style="font-size:0.9rem; margin-bottom:1rem;">
