@@ -21,11 +21,33 @@
   </div>
 <?php endif; ?>
 
-<section class="kibo-card" aria-labelledby="order-customer-heading">
-  <h2 id="order-customer-heading">Client</h2>
-  <p><?= e(trim(($commande['client_prenom'] ?? '') . ' ' . $commande['client_nom'])) ?></p>
-  <?php if (!empty($commande['user_nom'])): ?>
-    <p>Commande saisie par <?= e(trim(($commande['user_prenom'] ?? '') . ' ' . $commande['user_nom'])) ?></p>
+<section class="kibo-card" aria-labelledby="order-history-heading">
+  <h2 id="order-history-heading">Historique des changements de statut</h2>
+  <?php if (empty($statusHistory)): ?>
+    <p style="color:var(--kibo-muted); font-size:0.9rem;">Aucun changement de statut enregistré pour cette commande.</p>
+  <?php else: ?>
+    <div style="overflow-x:auto;">
+      <table class="kibo-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Ancien statut</th>
+            <th>Nouveau statut</th>
+            <th>Modifié par</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($statusHistory as $h): ?>
+            <tr>
+              <td><?= e($h['created_at']) ?></td>
+              <td><?= e($h['old_status']) ?></td>
+              <td><strong><?= e($h['new_status']) ?></strong></td>
+              <td><?= e(trim(($h['changed_by_prenom'] ?? '') . ' ' . ($h['changed_by_nom'] ?? '')) ?: ($h['changed_by_email'] ?? '#' . (int) $h['changed_by'])) ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   <?php endif; ?>
 </section>
 

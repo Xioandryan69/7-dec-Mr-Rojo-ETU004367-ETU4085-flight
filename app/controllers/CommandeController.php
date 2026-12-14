@@ -44,7 +44,8 @@ public static function show(string $id): void
             return;
         }
 
-        $repo = new CommandeRepository(Flight::db());
+        $pdo = Flight::db();
+        $repo = new CommandeRepository($pdo);
         $user = AuthService::currentUser();
         $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
         $order = $repo->findDetailedOrder((int) $id, $userId);
@@ -55,10 +56,17 @@ public static function show(string $id): void
         }
 
         $canEditLines = !in_array($order['commande']['statut'], ['LIVREE', 'ANNULEE'], true);
+        $statusHistory = (new OrderStatusHistoryModel($pdo))->getHistoryByOrderId((int) $id);
+        $allowedNextStatuses = (new OrderWorkflowService())->getAllowedNextStatuses(
+            (string) $order['commande']['statut'],
+            AuthService::roleName()
+        );
 
         Flight::render('commandes/show', [
             'commande' => $order['commande'],
             'lignes' => $order['lignes'],
+            'statusHistory' => $statusHistory,
+            'allowedNextStatuses' => $allowedNextStatuses,
             'produits' => $canEditLines ? $repo->getActiveProduits() : [],
             'canEditLines' => $canEditLines,
             'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
@@ -69,19 +77,47 @@ public static function show(string $id): void
 
     public static function updateStatus(string $id): void
     {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $pdo = Flight::db();
+        $repo = new CommandeRepository($pdo);
+        self::assertOrderAccess((int) $id, $repo);
+
         $status = trim((string) (Flight::request()->data->statut ?? ''));
+        $user = AuthService::currentUser();
+        $role = AuthService::roleName();
+
         try {
-            (new CommandeRepository(Flight::db()))->changeStatus((int) $id, $status);
+            $repo->changeStatus((int) $id, $status, isset($user['id']) ? (int) $user['id'] : null, $role);
+            (new AuditService(new AuditLogModel($pdo)))->log(
+                'ORDER_STATUS_CHANGE',
+                isset($user['id']) ? (int) $user['id'] : null,
+                'commande',
+                (string) (int) $id,
+                ['new_status' => $status]
+            );
             $_SESSION['flash'] = [
                 'type' => 'success',
                 'message' => 'Le statut de la commande a été mis à jour.',
             ];
-        } catch (InvalidArgumentException | RuntimeException $e) {
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 403) {
+                http_response_code(403);
+                Flight::render('errors/403', ['role' => $role]);
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        } catch (InvalidArgumentException | DomainException $e) {
             $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
         }
 
         Flight::redirect('/commandes/' . (int) $id);
     }
+
 
     public static function createForm(): void
     {

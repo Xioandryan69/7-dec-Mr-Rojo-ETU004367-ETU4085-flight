@@ -109,8 +109,8 @@ require __DIR__ . '/../layout/header.php';
       </button>
     </form>
 
-    <div class="auth-footer">
-      <a href="/register">Créer un compte</a>
+<div class="auth-footer">
+      <a href="/register">Créer un compte</a> · <a href="/forgot-password">Mot de passe oublié ?</a>
     </div>
   </div>
 </div>

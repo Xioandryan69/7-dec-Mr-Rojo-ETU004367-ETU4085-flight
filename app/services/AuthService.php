@@ -19,6 +19,12 @@ class AuthService
         return self::currentUser() !== null;
     }
 
+    public static function isEmailVerified(): bool
+    {
+        $user = self::currentUser();
+        return $user !== null && !empty($user['email_verified_at']);
+    }
+
     public static function roleName(): string
     {
         $user = self::currentUser();
@@ -51,15 +57,32 @@ class AuthService
         }
     }
 
+    public static function requireVerifiedEmail(): void
+    {
+        self::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+        if (!self::isEmailVerified()) {
+            $_SESSION['flash'] = [
+                'type' => 'warning',
+                'message' => 'Veuillez vérifier votre adresse e-mail avant de valider une commande.'
+            ];
+            Flight::redirect('/verify-email/notice');
+            exit;
+        }
+    }
+
     public static function login(array $userRow): void
     {
         self::startSession();
         session_regenerate_id(true);
+        $_SESSION['user_id'] = (int)$userRow['id'];
+        $_SESSION['user_role'] = $userRow['role_libelle'] ?? 'Utilisateur';
         $_SESSION['user'] = [
             'id' => (int)$userRow['id'],
             'nom' => $userRow['nom'],
             'prenom' => $userRow['prenom'],
             'email' => $userRow['email'],
+            'pending_email' => $userRow['pending_email'] ?? null,
+            'email_verified_at' => $userRow['email_verified_at'] ?? null,
             'role_id' => (int)$userRow['role_id'],
             'role_libelle' => $userRow['role_libelle'] ?? 'Utilisateur',
         ];

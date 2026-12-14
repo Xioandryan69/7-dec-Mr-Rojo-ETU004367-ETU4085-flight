@@ -192,6 +192,14 @@ class ClientController
         }
 
         $repo->softDelete((int)$id);
+        $actor = AuthService::currentUser();
+        (new AuditService(new AuditLogModel(Flight::db())))->log(
+            'SOFT_DELETE',
+            $actor['id'] ?? null,
+            'client',
+            (string) $id,
+            ['nom' => $client['nom'], 'prenom' => $client['prenom'] ?? '']
+        );
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé (archivé).'];
         Flight::redirect('/clients');
     }
@@ -207,6 +215,14 @@ class ClientController
         $repo = self::makeRepo();
         try {
             $deleted = $repo->hardDelete((int)$id);
+            $actor = AuthService::currentUser();
+            (new AuditService(new AuditLogModel(Flight::db())))->log(
+                'HARD_DELETE',
+                $actor['id'] ?? null,
+                'client',
+                (string) $id,
+                ['permanent' => true]
+            );
             if (!$deleted) {
                 Flight::notFound();
                 return;

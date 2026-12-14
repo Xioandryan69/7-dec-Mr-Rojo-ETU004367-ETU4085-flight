@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : ven. 11 déc. 2026 12:26:15 EAT
+Date : ven. 11 déc. 2026 13:49:32 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/7-dec-Mr-Rojo-ETU004367-ETU4085-flight
 ==================================================
 
@@ -36,173 +36,368 @@ define('PER_PAGE', 5);
 
 
 ==================================================
+FICHIER : ./app/controllers/AdminAuditController.php
+==================================================
+<?php
+
+class AdminAuditController
+{
+    private AuditLogModel $auditModel;
+
+    public function __construct(AuditLogModel $auditModel)
+    {
+        $this->auditModel = $auditModel;
+    }
+
+    public function index(): void
+    {
+        $query = Flight::request()->query;
+
+        $filters = [
+            'action'    => trim((string) ($query->action ?? '')),
+            'user_id'   => trim((string) ($query->user_id ?? '')),
+            'date_from' => trim((string) ($query->date_from ?? '')),
+            'date_to'   => trim((string) ($query->date_to ?? '')),
+        ];
+
+        $perPage = 15;
+        $currentPage = max(1, (int) ($query->page ?? 1));
+        $offset = ($currentPage - 1) * $perPage;
+
+        $totalItems = $this->auditModel->countFiltered($filters);
+        $totalPages = max(1, (int) ceil($totalItems / $perPage));
+        if ($currentPage > $totalPages) {
+            $currentPage = $totalPages;
+            $offset = ($currentPage - 1) * $perPage;
+        }
+
+        $logs = $this->auditModel->getPaginated($filters, $perPage, $offset);
+
+        Flight::render('admin/journal', [
+            'pageTitle'  => 'Journal d\'audit — Administration',
+            'logs'       => $logs,
+            'actions'    => $this->auditModel->getDistinctActions(),
+            'actors'     => $this->auditModel->getActors(),
+            'filters'    => $filters,
+            'pagination' => [
+                'current_page' => $currentPage,
+                'per_page'     => $perPage,
+                'total_items'  => $totalItems,
+                'total_pages'  => $totalPages,
+            ],
+        ]);
+    }
+}
+
+==================================================
 FICHIER : ./app/controllers/AuthController.php
 ==================================================
 <?php
-class AuthController {
 
-  public static function showRegister() {
-    Flight::render('auth/register', [
-      'values' => ['nom'=>'','prenom'=>'','email'=>'','telephone'=>''],
-      'errors' => ['nom'=>'','prenom'=>'','email'=>'','password'=>'','confirm_password'=>'','telephone'=>''],
-      'success' => false
-    ]);
-  }
-
-  public static function validateRegisterAjax() {
-    header('Content-Type: application/json; charset=utf-8');
-
-    try {
-      $pdo  = Flight::db();
-      $repo = new UserRepository($pdo);
-
-      $req = Flight::request();
-
-      $input = [
-        'nom' => $req->data->nom,
-        'prenom' => $req->data->prenom,
-        'email' => $req->data->email,
-        'password' => $req->data->password,
-        'confirm_password' => $req->data->confirm_password,
-        'telephone' => $req->data->telephone,
-      ];
-
-      $res = Validator::validateRegister($input, $repo);
-
-      Flight::json([
-        'ok' => $res['ok'],
-        'errors' => $res['errors'],
-        'values' => $res['values'],
-      ]);
-    } catch (Throwable $e) {
-      http_response_code(500);
-      Flight::json([
-        'ok' => false,
-        'errors' => ['_global' => 'Erreur serveur lors de la validation.'],
-        'values' => []
-      ]);
-    }
-  }
-  public static function postRegister() {
-    $pdo  = Flight::db();
-    $repo = new UserRepository($pdo);
-    $svc  = new UserService($repo);
-
-    $req = Flight::request();
-
-    $input = [
-      'nom' => $req->data->nom,
-      'prenom' => $req->data->prenom,
-      'email' => $req->data->email,
-      'password' => $req->data->password,
-      'confirm_password' => $req->data->confirm_password,
-      'telephone' => $req->data->telephone,
-    ];
-
-    $res = Validator::validateRegister($input, $repo);
-
-    if ($res['ok']) {
-      $svc->register($res['values'], (string)$input['password']);
-      Flight::render('auth/register', [
-        'values' => ['nom'=>'','prenom'=>'','email'=>'','telephone'=>''],
-        'errors' => ['nom'=>'','prenom'=>'','email'=>'','password'=>'','confirm_password'=>'','telephone'=>''],
-        'success' => true
-      ]);
-      return;
+class AuthController
+{
+    private static function audit(): AuditService
+    {
+        return new AuditService(new AuditLogModel(Flight::db()));
     }
 
-    Flight::render('auth/register', [
-      'values' => $res['values'],
-      'errors' => $res['errors'],
-      'success' => false
-    ]);
-  }
-  public static function showLogin(): void
-  {
-    AuthService::startSession();
-    $flash = $_SESSION['flash'] ?? null;
-    unset($_SESSION['flash']);
-
-    Flight::render('auth/login', [
-      'email' => '',
-      'error' => '',
-      'flash' => $flash,
-    ]);
-  }
-  public static function postLogin(): void
-  {
-    AuthService::startSession();
-    $req = Flight::request();
-    $email = trim((string)($req->data->email ?? ''));
-    $password = (string)($req->data->password ?? '');
-
-    if ($email === '' || $password === '') {
-      Flight::render('auth/login', [
-        'email' => $email,
-        'error' => 'Veuillez saisir votre adresse e-mail et votre mot de passe.',
-        'flash' => null,
-      ]);
-      return;
+    private static function baseUrl(): string
+    {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'localhost:8000';
+        return $scheme . '://' . $host;
     }
 
-    $repo = new UserRepository(Flight::db());
-    $user = $repo->findByEmail($email);
-
-    if (!$user || !password_verify($password, (string)$user['password_hash'])) {
-      Flight::render('auth/login', [
-        'email' => $email,
-        'error' => 'Identifiants incorrects.',
-        'flash' => null,
-      ]);
-      return;
+    public static function showLogin(): void
+    {
+        AuthService::startSession();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+        Flight::render('auth/login', [
+            'pageTitle' => 'Connexion — Papeterie',
+            'flash' => $flash,
+            'error' => null,
+        ]);
     }
 
-    if ((int)($user['actif'] ?? 1) !== 1) {
-      Flight::render('auth/login', [
-        'email' => $email,
-        'error' => 'Ce compte est désactivé. Contactez un administrateur.',
-        'flash' => null,
-      ]);
-      return;
+    public static function postLogin(): void
+    {
+        AuthService::startSession();
+        $pdo = Flight::db();
+        $userModel = new UserModel($pdo);
+        $audit = self::audit();
+
+        $email = trim((string) (Flight::request()->data->email ?? ''));
+        $password = (string) (Flight::request()->data->password ?? '');
+        $user = $email !== '' ? $userModel->findByEmail($email) : null;
+
+        if (!$user || (int) ($user['actif'] ?? 0) !== 1 || !password_verify($password, (string) $user['password_hash'])) {
+            $audit->log(
+                'LOGIN_FAILED',
+                $user ? (int) $user['id'] : null,
+                'user',
+                $user ? (string) $user['id'] : $email,
+                ['email_attempted' => $email, 'reason' => !$user ? 'unknown_email' : ((int) $user['actif'] !== 1 ? 'inactive_account' : 'invalid_password')]
+            );
+
+            Flight::render('auth/login', [
+                'pageTitle' => 'Connexion — Papeterie',
+                'flash' => null,
+                'error' => 'Identifiants invalides ou compte désactivé.',
+            ]);
+            return;
+        }
+
+        AuthService::login($user);
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Connexion réussie.'];
+        Flight::redirect('/');
     }
 
-    AuthService::login($user);
-    $_SESSION['flash'] = [
-      'type' => 'success',
-      'message' => 'Connexion réussie. Bienvenue ' . $user['prenom'] . ' (' . $user['role_libelle'] . ').'
-    ];
-
-    // Rediriger vers son page de son role
-
-    if ($user ['role_libelle'] === 'Administrateur') {
-
-      Flight::redirect('/dashboard');
-      
-    }else if ($user ['role_libelle'] === 'Gestionnaire'){
-
-      Flight::redirect('/clients');
-
-    }else if ($user ['role_libelle'] === 'Utilisateur') {
-
-      Flight::redirect('/');
-    }else{
-      Flight::render('auth/login', [
-        'email' => $email,
-        'error' => 'Vous n avez pas de profil',
-        'flash' => null,
-      ]);
-      return;
+    public static function logout(): void
+    {
+        AuthService::logout();
+        Flight::redirect('/login');
     }
-  }
-  public static function logout(): void
-  {
-    AuthService::logout();
-    AuthService::startSession();
-    $_SESSION['flash'] = ['type' => 'info', 'message' => 'Vous êtes déconnecté.'];
-    Flight::redirect('/login');
-  }
+
+    public static function showRegister(): void
+    {
+        AuthService::startSession();
+        Flight::render('auth/register', [
+            'pageTitle' => 'Inscription — Papeterie',
+            'values' => ['nom' => '', 'prenom' => '', 'email' => '', 'telephone' => ''],
+            'errors' => [],
+            'success' => false,
+        ]);
+    }
+
+    public static function validateRegisterAjax(): void
+    {
+        $repo = new UserRepository(Flight::db());
+        $data = (array) Flight::request()->data->getData();
+        $result = Validator::validateRegister($data, $repo);
+        Flight::json($result);
+    }
+
+    public static function postRegister(): void
+    {
+        AuthService::startSession();
+        $pdo = Flight::db();
+        $repo = new UserRepository($pdo);
+        $data = (array) Flight::request()->data->getData();
+        $result = Validator::validateRegister($data, $repo);
+
+        if (!$result['ok']) {
+            Flight::render('auth/register', [
+                'pageTitle' => 'Inscription — Papeterie',
+                'values' => $result['values'],
+                'errors' => $result['errors'],
+                'success' => false,
+            ]);
+            return;
+        }
+
+        $service = new UserService($repo);
+        $userId = (int) $service->register($result['values'], (string) ($data['password'] ?? ''));
+
+        // Génération du jeton de vérification d'e-mail
+        $tokenModel = new TokenModel($pdo);
+        $mailer = new MailerService();
+        $rawToken = bin2hex(random_bytes(32));
+        $expiresAt = date('Y-m-d H:i:s', time() + 86400);
+        $tokenModel->createToken($userId, hash('sha256', $rawToken), 'verify_email', $expiresAt);
+        $verifyUrl = self::baseUrl() . '/verify-email?token=' . urlencode($rawToken);
+        $mailer->sendEmailVerificationLink($result['values']['email'], $verifyUrl, false);
+
+        $userRow = (new UserModel($pdo))->findById($userId);
+        if ($userRow) {
+            AuthService::login($userRow);
+        }
+
+        $_SESSION['flash'] = [
+            'type' => 'success',
+            'message' => 'Inscription réussie ! Un lien de vérification a été envoyé à votre adresse e-mail.',
+        ];
+        Flight::redirect('/verify-email/notice');
+    }
+
+    public static function showForgotPassword(): void
+    {
+        AuthService::startSession();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+        Flight::render('auth/forgot_password', [
+            'pageTitle' => 'Mot de passe oublié — Papeterie',
+            'flash' => $flash,
+        ]);
+    }
+
+    public static function handleForgotPassword(): void
+    {
+        AuthService::startSession();
+        $pdo = Flight::db();
+        $userModel = new UserModel($pdo);
+        $tokenModel = new TokenModel($pdo);
+        $mailer = new MailerService();
+
+        $email = trim((string) (Flight::request()->data->email ?? ''));
+        $genericMessage = 'Si cette adresse e-mail est associée à un compte, un lien de réinitialisation vient d\'être envoyé.';
+
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $user = $userModel->findByEmail($email);
+            if ($user) {
+                $userId = (int) $user['id'];
+                if ($tokenModel->countRecentRequests($userId, 'reset_password', 15) < 3) {
+                    $rawToken = bin2hex(random_bytes(32));
+                    $expiresAt = date('Y-m-d H:i:s', time() + 3600);
+                    $tokenModel->createToken($userId, hash('sha256', $rawToken), 'reset_password', $expiresAt);
+                    $resetUrl = self::baseUrl() . '/reset-password?token=' . urlencode($rawToken);
+                    $mailer->sendPasswordResetLink((string) $user['email'], $resetUrl, $expiresAt);
+                }
+            }
+        }
+
+        $_SESSION['flash'] = ['type' => 'success', 'message' => $genericMessage];
+        Flight::redirect('/forgot-password');
+    }
+
+    public static function showResetPassword(): void
+    {
+        AuthService::startSession();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+        $token = (string) (Flight::request()->query->token ?? '');
+        Flight::render('auth/reset_password', [
+            'pageTitle' => 'Nouveau mot de passe — Papeterie',
+            'token' => $token,
+            'flash' => $flash,
+        ]);
+    }
+
+    public static function handleResetPassword(): void
+    {
+        AuthService::startSession();
+        $pdo = Flight::db();
+        $userModel = new UserModel($pdo);
+        $tokenModel = new TokenModel($pdo);
+
+        $rawToken = trim((string) (Flight::request()->data->token ?? ''));
+        $password = (string) (Flight::request()->data->password ?? '');
+        $passwordConfirm = (string) (Flight::request()->data->password_confirm ?? '');
+
+        if ($rawToken === '' || strlen($password) < 8 || $password !== $passwordConfirm) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Jeton invalide ou mots de passe non concordants (8 caractères minimum).',
+            ];
+            Flight::redirect('/reset-password?token=' . urlencode($rawToken));
+            return;
+        }
+
+        $tokenRow = $tokenModel->findValidToken(hash('sha256', $rawToken), 'reset_password');
+        if (!$tokenRow) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Ce lien de réinitialisation est invalide, expiré ou déjà utilisé.',
+            ];
+            Flight::redirect('/forgot-password');
+            return;
+        }
+
+        $userId = (int) $tokenRow['user_id'];
+        $userModel->updatePassword($userId, password_hash($password, PASSWORD_DEFAULT));
+        $tokenModel->markAsUsed((int) $tokenRow['id']);
+
+        self::audit()->log('PASSWORD_RESET', $userId, 'user', (string) $userId, ['method' => 'token']);
+
+        $_SESSION['flash'] = [
+            'type' => 'success',
+            'message' => 'Votre mot de passe a été mis à jour. Vous pouvez vous connecter.',
+        ];
+        Flight::redirect('/login');
+    }
+
+    public static function showVerifyNotice(): void
+    {
+        AuthService::startSession();
+        $flash = $_SESSION['flash'] ?? null;
+        unset($_SESSION['flash']);
+        Flight::render('auth/verify_notice', [
+            'pageTitle' => 'Vérification e-mail — Papeterie',
+            'user' => AuthService::currentUser(),
+            'flash' => $flash,
+        ]);
+    }
+
+    public static function verifyEmail(): void
+    {
+        AuthService::startSession();
+        $rawToken = trim((string) (Flight::request()->query->token ?? ''));
+        if ($rawToken === '') {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Jeton de vérification manquant.'];
+            Flight::redirect('/login');
+            return;
+        }
+
+        $pdo = Flight::db();
+        $tokenModel = new TokenModel($pdo);
+        $userModel = new UserModel($pdo);
+
+        $tokenRow = $tokenModel->findValidToken(hash('sha256', $rawToken), 'verify_email');
+        if (!$tokenRow) {
+            $_SESSION['flash'] = [
+                'type' => 'danger',
+                'message' => 'Ce lien de vérification est invalide, expiré ou déjà utilisé.',
+            ];
+            Flight::redirect('/verify-email/notice');
+            return;
+        }
+
+        $userId = (int) $tokenRow['user_id'];
+        $userModel->markEmailAsVerified($userId);
+        $tokenModel->markAsUsed((int) $tokenRow['id']);
+
+        $updatedUser = $userModel->findById($userId);
+        if ($updatedUser && AuthService::isLoggedIn() && (int) AuthService::currentUser()['id'] === $userId) {
+            AuthService::login($updatedUser);
+        }
+
+        self::audit()->log('EMAIL_VERIFIED', $userId, 'user', (string) $userId, ['email' => $updatedUser['email'] ?? '']);
+
+        $_SESSION['flash'] = ['type' => 'success', 'message' => 'Votre adresse e-mail a bien été vérifiée.'];
+        Flight::redirect(AuthService::isLoggedIn() ? '/profile' : '/login');
+    }
+
+    public static function resendVerification(): void
+    {
+        AuthService::startSession();
+        $pdo = Flight::db();
+        $userModel = new UserModel($pdo);
+        $tokenModel = new TokenModel($pdo);
+        $mailer = new MailerService();
+
+        $email = trim((string) (Flight::request()->data->email ?? ''));
+        $current = AuthService::currentUser();
+        $user = $current ? $userModel->findById((int) $current['id']) : ($email !== '' ? $userModel->findByEmail($email) : null);
+
+        if ($user) {
+            $userId = (int) $user['id'];
+            if ($tokenModel->countRecentRequests($userId, 'verify_email', 15) < 3) {
+                $rawToken = bin2hex(random_bytes(32));
+                $expiresAt = date('Y-m-d H:i:s', time() + 86400);
+                $targetEmail = !empty($user['pending_email']) ? (string) $user['pending_email'] : (string) $user['email'];
+                $tokenModel->createToken($userId, hash('sha256', $rawToken), 'verify_email', $expiresAt);
+                $verifyUrl = self::baseUrl() . '/verify-email?token=' . urlencode($rawToken);
+                $mailer->sendEmailVerificationLink($targetEmail, $verifyUrl, !empty($user['pending_email']));
+            }
+        }
+
+        $_SESSION['flash'] = [
+            'type' => 'success',
+            'message' => 'Si le compte existe, un nouveau lien de vérification a été envoyé.',
+        ];
+        Flight::redirect('/verify-email/notice');
+    }
 }
-
 
 ==================================================
 FICHIER : ./app/controllers/ClientController.php
@@ -401,6 +596,14 @@ class ClientController
         }
 
         $repo->softDelete((int)$id);
+        $actor = AuthService::currentUser();
+        (new AuditService(new AuditLogModel(Flight::db())))->log(
+            'SOFT_DELETE',
+            $actor['id'] ?? null,
+            'client',
+            (string) $id,
+            ['nom' => $client['nom'], 'prenom' => $client['prenom'] ?? '']
+        );
         $_SESSION['flash'] = ['type' => 'success', 'message' => 'Client supprimé (archivé).'];
         Flight::redirect('/clients');
     }
@@ -416,6 +619,14 @@ class ClientController
         $repo = self::makeRepo();
         try {
             $deleted = $repo->hardDelete((int)$id);
+            $actor = AuthService::currentUser();
+            (new AuditService(new AuditLogModel(Flight::db())))->log(
+                'HARD_DELETE',
+                $actor['id'] ?? null,
+                'client',
+                (string) $id,
+                ['permanent' => true]
+            );
             if (!$deleted) {
                 Flight::notFound();
                 return;
@@ -480,7 +691,8 @@ public static function show(string $id): void
             return;
         }
 
-        $repo = new CommandeRepository(Flight::db());
+        $pdo = Flight::db();
+        $repo = new CommandeRepository($pdo);
         $user = AuthService::currentUser();
         $userId = AuthService::roleName() === 'Utilisateur' ? (int) $user['id'] : null;
         $order = $repo->findDetailedOrder((int) $id, $userId);
@@ -491,10 +703,17 @@ public static function show(string $id): void
         }
 
         $canEditLines = !in_array($order['commande']['statut'], ['LIVREE', 'ANNULEE'], true);
+        $statusHistory = (new OrderStatusHistoryModel($pdo))->getHistoryByOrderId((int) $id);
+        $allowedNextStatuses = (new OrderWorkflowService())->getAllowedNextStatuses(
+            (string) $order['commande']['statut'],
+            AuthService::roleName()
+        );
 
         Flight::render('commandes/show', [
             'commande' => $order['commande'],
             'lignes' => $order['lignes'],
+            'statusHistory' => $statusHistory,
+            'allowedNextStatuses' => $allowedNextStatuses,
             'produits' => $canEditLines ? $repo->getActiveProduits() : [],
             'canEditLines' => $canEditLines,
             'canManage' => AuthService::hasRole(['Gestionnaire', 'Administrateur']),
@@ -505,19 +724,47 @@ public static function show(string $id): void
 
     public static function updateStatus(string $id): void
     {
+        AuthService::startSession();
+        if (!ctype_digit($id)) {
+            Flight::notFound();
+            return;
+        }
+
+        $pdo = Flight::db();
+        $repo = new CommandeRepository($pdo);
+        self::assertOrderAccess((int) $id, $repo);
+
         $status = trim((string) (Flight::request()->data->statut ?? ''));
+        $user = AuthService::currentUser();
+        $role = AuthService::roleName();
+
         try {
-            (new CommandeRepository(Flight::db()))->changeStatus((int) $id, $status);
+            $repo->changeStatus((int) $id, $status, isset($user['id']) ? (int) $user['id'] : null, $role);
+            (new AuditService(new AuditLogModel($pdo)))->log(
+                'ORDER_STATUS_CHANGE',
+                isset($user['id']) ? (int) $user['id'] : null,
+                'commande',
+                (string) (int) $id,
+                ['new_status' => $status]
+            );
             $_SESSION['flash'] = [
                 'type' => 'success',
                 'message' => 'Le statut de la commande a été mis à jour.',
             ];
-        } catch (InvalidArgumentException | RuntimeException $e) {
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 403) {
+                http_response_code(403);
+                Flight::render('errors/403', ['role' => $role]);
+                return;
+            }
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
+        } catch (InvalidArgumentException | DomainException $e) {
             $_SESSION['flash'] = ['type' => 'danger', 'message' => $e->getMessage()];
         }
 
         Flight::redirect('/commandes/' . (int) $id);
     }
+
 
     public static function createForm(): void
     {
@@ -860,6 +1107,99 @@ class DashboardController
 }
 
 ==================================================
+FICHIER : ./app/controllers/OrderController.php
+==================================================
+<?php
+
+class OrderController
+{
+    private OrderModel $orderModel;
+    private OrderStatusHistoryModel $historyModel;
+    private OrderWorkflowService $workflowService;
+
+    public function __construct(
+        OrderModel $orderModel,
+        OrderStatusHistoryModel $historyModel,
+        OrderWorkflowService $workflowService
+    ) {
+        $this->orderModel = $orderModel;
+        $this->historyModel = $historyModel;
+        $this->workflowService = $workflowService;
+    }
+
+    public function show(int $id): void
+    {
+        $order = $this->orderModel->findById($id);
+        if (!$order) {
+            Flight::response()->status(404);
+            Flight::render('errors/404', ['message' => 'Commande introuvable.']);
+            return;
+        }
+
+        $userRole = (string) ($_SESSION['user_role'] ?? 'guest');
+        $statusHistory = $this->historyModel->getHistoryByOrderId($id);
+        $allowedNextStatuses = $this->workflowService->getAllowedNextStatuses(
+            (string) $order['status'],
+            $userRole
+        );
+
+        Flight::render('orders/show', [
+            'order' => $order,
+            'statusHistory' => $statusHistory,
+            'allowedNextStatuses' => $allowedNextStatuses,
+        ]);
+    }
+
+    public function updateStatus(int $id): void
+    {
+        $order = $this->orderModel->findById($id);
+        if (!$order) {
+            Flight::response()->status(404);
+            Flight::render('errors/404', ['message' => 'Commande introuvable.']);
+            return;
+        }
+
+        $nextStatus = trim((string) (Flight::request()->data->new_status ?? ''));
+        $currentStatus = (string) $order['status'];
+        $userId = (int) $_SESSION['user_id'];
+        $userRole = (string) ($_SESSION['user_role'] ?? 'guest');
+
+        if ($nextStatus === '') {
+            Flight::response()->status(422);
+            $_SESSION['flash_error'] = 'Le nouveau statut est obligatoire.';
+            Flight::redirect('/commandes/' . $id);
+            return;
+        }
+
+        try {
+            $this->workflowService->assertTransitionAllowed($currentStatus, $nextStatus, $userRole);
+            $this->orderModel->updateStatusWithHistory($id, $currentStatus, $nextStatus, $userId);
+
+            $_SESSION['flash_success'] = sprintf(
+                'Statut mis à jour : %s → %s.',
+                $currentStatus,
+                $nextStatus
+            );
+            Flight::redirect('/commandes/' . $id);
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 403) {
+                Flight::response()->status(403);
+                $_SESSION['flash_error'] = $e->getMessage();
+                Flight::render('errors/403', ['message' => $e->getMessage()]);
+                return;
+            }
+            Flight::response()->status(422);
+            $_SESSION['flash_error'] = $e->getMessage();
+            Flight::redirect('/commandes/' . $id);
+        } catch (DomainException $e) {
+            Flight::response()->status(422);
+            $_SESSION['flash_error'] = $e->getMessage();
+            Flight::redirect('/commandes/' . $id);
+        }
+    }
+}
+
+==================================================
 FICHIER : ./app/controllers/ProduitController.php
 ==================================================
 <?php
@@ -1044,6 +1384,61 @@ class ProduitController
             ];
         }
         Flight::redirect('/produits/manage');
+    }
+}
+
+==================================================
+FICHIER : ./app/controllers/ProfileController.php
+==================================================
+<?php
+
+class ProfileController
+{
+    public static function requestEmailChange(): void
+    {
+        AuthService::startSession();
+        $current = AuthService::currentUser();
+        $userId = (int) $current['id'];
+        $newEmail = trim((string) (Flight::request()->data->email ?? ''));
+
+        if (!filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Veuillez saisir une adresse e-mail valide.'];
+            Flight::redirect('/profile');
+            return;
+        }
+
+        $pdo = Flight::db();
+        $userModel = new UserModel($pdo);
+        $existing = $userModel->findByEmail($newEmail);
+        if ($existing && (int) $existing['id'] !== $userId) {
+            $_SESSION['flash'] = ['type' => 'danger', 'message' => 'Cette adresse e-mail est déjà utilisée.'];
+            Flight::redirect('/profile');
+            return;
+        }
+
+        $userModel->setPendingEmail($userId, $newEmail);
+
+        $tokenModel = new TokenModel($pdo);
+        $mailer = new MailerService();
+        $rawToken = bin2hex(random_bytes(32));
+        $expiresAt = date('Y-m-d H:i:s', time() + 86400);
+
+        $tokenModel->createToken($userId, hash('sha256', $rawToken), 'verify_email', $expiresAt);
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'localhost:8000';
+        $verifyUrl = $scheme . '://' . $host . '/verify-email?token=' . urlencode($rawToken);
+        $mailer->sendEmailVerificationLink($newEmail, $verifyUrl, true);
+
+        $refreshed = $userModel->findById($userId);
+        if ($refreshed) {
+            AuthService::login($refreshed);
+        }
+
+        $_SESSION['flash'] = [
+            'type' => 'success',
+            'message' => 'Un lien de confirmation a été envoyé à la nouvelle adresse. Votre adresse actuelle reste active jusqu\'à validation.',
+        ];
+        Flight::redirect('/profile');
     }
 }
 
@@ -1329,6 +1724,565 @@ class UserProfileController
     }
 }
 
+
+==================================================
+FICHIER : ./app/middlewares/AuthMiddleware.php
+==================================================
+<?php
+
+class AuthMiddleware
+{
+    private UserModel $userModel;
+
+    public function __construct(UserModel $userModel)
+    {
+        $this->userModel = $userModel;
+    }
+
+    public function requireLogin(): bool
+    {
+        if (empty($_SESSION['user_id'])) {
+            $_SESSION['flash_error'] = 'Veuillez vous connecter pour accéder à cette page.';
+            Flight::redirect('/login');
+            return false;
+        }
+
+        return true;
+    }
+
+    public function requireVerifiedEmail(): bool
+    {
+        if (!$this->requireLogin()) {
+            return false;
+        }
+
+        $user = $this->userModel->findById((int) $_SESSION['user_id']);
+        if (!$user || empty($user['email_verified_at'])) {
+            $_SESSION['flash_error'] = 'Votre adresse e-mail doit être vérifiée pour effectuer cette action.';
+            Flight::redirect('/verify-email/notice');
+            return false;
+        }
+
+        return true;
+    }
+}
+
+==================================================
+FICHIER : ./app/middlewares/RoleMiddleware.php
+==================================================
+<?php
+
+class RoleMiddleware
+{
+    private UserModel $userModel;
+
+    public function __construct(UserModel $userModel)
+    {
+        $this->userModel = $userModel;
+    }
+
+    public function requireRole(array $allowedRoles): bool
+    {
+        if (empty($_SESSION['user_id'])) {
+            Flight::halt(403, json_encode(['error' => 'Accès interdit (403).']));
+            return false;
+        }
+
+        $user = $this->userModel->findById((int) $_SESSION['user_id']);
+        $role = $user['role'] ?? ($_SESSION['user_role'] ?? '');
+
+        if (!in_array($role, $allowedRoles, true)) {
+            Flight::response()->status(403);
+            Flight::render('errors/403', ['message' => 'Accès réservé aux utilisateurs autorisés.']);
+            return false;
+        }
+
+        return true;
+    }
+}
+
+==================================================
+FICHIER : ./app/models/AuditLogModel.php
+==================================================
+<?php
+
+class AuditLogModel
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+        $this->pdo->exec('PRAGMA foreign_keys = ON;');
+    }
+
+    public function insert(
+        ?int $userId,
+        string $action,
+        ?string $targetType = null,
+        ?string $targetId = null,
+        ?string $details = null,
+        ?string $ipAddress = null
+    ): bool {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO AuditLog (user_id, action, target_type, target_id, details, ip_address)
+             VALUES (:user_id, :action, :target_type, :target_id, :details, :ip_address)'
+        );
+
+        return $stmt->execute([
+            ':user_id' => $userId,
+            ':action' => $action,
+            ':target_type' => $targetType,
+            ':target_id' => $targetId,
+            ':details' => $details,
+            ':ip_address' => $ipAddress,
+        ]);
+    }
+
+    private function buildWhereClause(array $filters, array &$params): string
+    {
+        $conditions = [];
+
+        if (!empty($filters['action'])) {
+            $conditions[] = 'a.action = :action';
+            $params[':action'] = $filters['action'];
+        }
+
+        if (!empty($filters['user_id']) && ctype_digit((string) $filters['user_id'])) {
+            $conditions[] = 'a.user_id = :user_id';
+            $params[':user_id'] = (int) $filters['user_id'];
+        }
+
+        if (!empty($filters['date_from'])) {
+            $conditions[] = 'date(a.created_at) >= date(:date_from)';
+            $params[':date_from'] = $filters['date_from'];
+        }
+
+        if (!empty($filters['date_to'])) {
+            $conditions[] = 'date(a.created_at) <= date(:date_to)';
+            $params[':date_to'] = $filters['date_to'];
+        }
+
+        return $conditions ? ('WHERE ' . implode(' AND ', $conditions)) : '';
+    }
+
+    public function countFiltered(array $filters): int
+    {
+        $params = [];
+        $where = $this->buildWhereClause($filters, $params);
+
+        $stmt = $this->pdo->prepare("SELECT COUNT(*) FROM AuditLog a {$where}");
+        $stmt->execute($params);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function getPaginated(array $filters, int $limit = 20, int $offset = 0): array
+    {
+        $params = [];
+        $where = $this->buildWhereClause($filters, $params);
+
+        $sql = "SELECT a.id,
+                       a.user_id,
+                       u.email AS user_email,
+                       u.nom AS user_nom,
+                       u.prenom AS user_prenom,
+                       a.action,
+                       a.target_type,
+                       a.target_id,
+                       a.details,
+                       a.ip_address,
+                       a.created_at
+                FROM AuditLog a
+                LEFT JOIN Users u ON u.id = a.user_id
+                {$where}
+                ORDER BY a.created_at DESC, a.id DESC
+                LIMIT :limit OFFSET :offset";
+
+        $stmt = $this->pdo->prepare($sql);
+        foreach ($params as $key => $val) {
+            $stmt->bindValue($key, $val);
+        }
+        $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+        $stmt->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function getDistinctActions(): array
+    {
+        return $this->pdo->query("SELECT DISTINCT action FROM AuditLog ORDER BY action ASC")
+            ->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function getActors(): array
+    {
+        return $this->pdo->query("
+            SELECT DISTINCT u.id, u.email, u.nom, u.prenom
+            FROM Users u
+            INNER JOIN AuditLog a ON a.user_id = u.id
+            ORDER BY u.email ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+==================================================
+FICHIER : ./app/models/OrderModel.php
+==================================================
+<?php
+
+class OrderModel
+{
+    private const STATUSES = ['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'];
+
+    private const TRANSITIONS = [
+        'EN_COURS' => ['VALIDEE', 'ANNULEE'],
+        'VALIDEE' => ['LIVREE', 'ANNULEE'],
+        'LIVREE' => [],
+        'ANNULEE' => [],
+    ];
+
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+        $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->pdo->exec('PRAGMA foreign_keys = ON;');
+    }
+
+    public function findById(int $orderId, ?int $ownerUserId = null): ?array
+    {
+        if ($orderId < 1 || ($ownerUserId !== null && $ownerUserId < 1)) {
+            throw new InvalidArgumentException('Les identifiants doivent être positifs.');
+        }
+
+        $sql = "
+            SELECT o.*,
+                   c.nom AS client_nom,
+                   c.prenom AS client_prenom,
+                   u.nom AS user_nom,
+                   u.prenom AS user_prenom
+            FROM Commande o
+            INNER JOIN Client c ON c.id = o.client_id
+            LEFT JOIN Users u ON u.id = o.user_id
+            WHERE o.id = :id AND o.deleted_at IS NULL
+        ";
+        $params = [':id' => $orderId];
+
+        if ($ownerUserId !== null) {
+            $sql .= ' AND o.user_id = :user_id';
+            $params[':user_id'] = $ownerUserId;
+        }
+
+        $sql .= ' LIMIT 1';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $order ?: null;
+    }
+
+    public function updateStatusWithHistory(
+        int $orderId,
+        string $oldStatus,
+        string $newStatus,
+        int $userId
+    ): bool {
+        if ($orderId < 1 || $userId < 1) {
+            throw new InvalidArgumentException('Les identifiants doivent être positifs.');
+        }
+        if (!in_array($oldStatus, self::STATUSES, true) || !in_array($newStatus, self::STATUSES, true)) {
+            throw new InvalidArgumentException('Statut de commande invalide.');
+        }
+        if (!in_array($newStatus, self::TRANSITIONS[$oldStatus], true)) {
+            throw new DomainException("Transition interdite de '{$oldStatus}' vers '{$newStatus}'.");
+        }
+
+        $ownsTransaction = !$this->pdo->inTransaction();
+        $savepoint = 'order_status_update';
+        if ($ownsTransaction) {
+            $this->pdo->beginTransaction();
+        } else {
+            $this->pdo->exec("SAVEPOINT {$savepoint}");
+        }
+
+        try {
+            $update = $this->pdo->prepare("
+                UPDATE Commande
+                SET statut = :new_status
+                WHERE id = :id
+                  AND statut = :old_status
+                  AND deleted_at IS NULL
+            ");
+            $update->execute([
+                ':new_status' => $newStatus,
+                ':id' => $orderId,
+                ':old_status' => $oldStatus,
+            ]);
+
+            if ($update->rowCount() !== 1) {
+                throw new RuntimeException('Commande introuvable ou statut déjà modifié.');
+            }
+
+            $history = $this->pdo->prepare("
+                INSERT INTO order_status_history (order_id, old_status, new_status, changed_by)
+                VALUES (:order_id, :old_status, :new_status, :changed_by)
+            ");
+            $history->execute([
+                ':order_id' => $orderId,
+                ':old_status' => $oldStatus,
+                ':new_status' => $newStatus,
+                ':changed_by' => $userId,
+            ]);
+
+            if ($ownsTransaction) {
+                $this->pdo->commit();
+            } else {
+                $this->pdo->exec("RELEASE SAVEPOINT {$savepoint}");
+            }
+            return true;
+        } catch (Throwable $e) {
+            if ($ownsTransaction && $this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            } elseif ($this->pdo->inTransaction()) {
+                $this->pdo->exec("ROLLBACK TO SAVEPOINT {$savepoint}");
+                $this->pdo->exec("RELEASE SAVEPOINT {$savepoint}");
+            }
+            throw $e;
+        }
+    }
+}
+
+
+==================================================
+FICHIER : ./app/models/OrderStatusHistoryModel.php
+==================================================
+<?php
+
+class OrderStatusHistoryModel
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+        $this->pdo->exec('PRAGMA foreign_keys = ON;');
+    }
+
+    public function insert(int $orderId, string $oldStatus, string $newStatus, int $changedBy): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO order_status_history (order_id, old_status, new_status, changed_by)
+             VALUES (:order_id, :old_status, :new_status, :changed_by)'
+        );
+
+        return $stmt->execute([
+            ':order_id' => $orderId,
+            ':old_status' => $oldStatus,
+            ':new_status' => $newStatus,
+            ':changed_by' => $changedBy,
+        ]);
+    }
+
+    public function getHistoryByOrderId(int $orderId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT h.id,
+                    h.order_id,
+                    h.old_status,
+                    h.new_status,
+                    h.changed_by,
+                    u.email AS changed_by_email,
+                    u.nom AS changed_by_nom,
+                    u.prenom AS changed_by_prenom,
+                    h.created_at
+             FROM order_status_history h
+             LEFT JOIN Users u ON u.id = h.changed_by
+             WHERE h.order_id = :order_id
+             ORDER BY h.created_at ASC, h.id ASC'
+        );
+        $stmt->execute([':order_id' => $orderId]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+==================================================
+FICHIER : ./app/models/TokenModel.php
+==================================================
+<?php
+
+class TokenModel
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+        $this->pdo->exec('PRAGMA foreign_keys = ON;');
+    }
+
+    public function createToken(int $userId, string $tokenHash, string $type, string $expiresAt): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO user_tokens (user_id, token_hash, type, expires_at)
+             VALUES (:user_id, :token_hash, :type, :expires_at)'
+        );
+
+        return $stmt->execute([
+            ':user_id' => $userId,
+            ':token_hash' => $tokenHash,
+            ':type' => $type,
+            ':expires_at' => $expiresAt,
+        ]);
+    }
+
+    public function findValidToken(string $tokenHash, string $type): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT *
+             FROM user_tokens
+             WHERE token_hash = :token_hash
+               AND type = :type
+               AND used_at IS NULL
+               AND expires_at > CURRENT_TIMESTAMP
+             LIMIT 1'
+        );
+        $stmt->execute([
+            ':token_hash' => $tokenHash,
+            ':type' => $type,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row ?: null;
+    }
+
+    public function markAsUsed(int $tokenId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE user_tokens
+             SET used_at = CURRENT_TIMESTAMP
+             WHERE id = :id AND used_at IS NULL'
+        );
+
+        return $stmt->execute([':id' => $tokenId]);
+    }
+
+    public function countRecentRequests(int $userId, string $type, int $minutes = 15): int
+    {
+        $modifier = sprintf('-%d minutes', max(1, $minutes));
+        $stmt = $this->pdo->prepare(
+            'SELECT COUNT(*) AS total
+             FROM user_tokens
+             WHERE user_id = :user_id
+               AND type = :type
+               AND created_at >= datetime(\'now\', :modifier)'
+        );
+        $stmt->execute([
+            ':user_id' => $userId,
+            ':type' => $type,
+            ':modifier' => $modifier,
+        ]);
+
+        return (int) $stmt->fetchColumn();
+    }
+}
+
+==================================================
+FICHIER : ./app/models/UserModel.php
+==================================================
+<?php
+
+class UserModel
+{
+    private PDO $pdo;
+
+    public function __construct(PDO $pdo)
+    {
+        $this->pdo = $pdo;
+        $this->pdo->exec('PRAGMA foreign_keys = ON;');
+    }
+
+    public function findById(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT u.*, r.libelle AS role_libelle
+            FROM Users u
+            INNER JOIN Role r ON r.id = u.role_id
+            WHERE u.id = :id
+            LIMIT 1
+        ");
+        $stmt->execute([':id' => $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row ?: null;
+    }
+
+    public function findByEmail(string $email): ?array
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT u.*, r.libelle AS role_libelle
+            FROM Users u
+            INNER JOIN Role r ON r.id = u.role_id
+            WHERE LOWER(u.email) = LOWER(:email)
+            LIMIT 1
+        ");
+        $stmt->execute([':email' => trim($email)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row ?: null;
+    }
+
+    public function updatePassword(int $userId, string $passwordHash): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE Users SET password_hash = :password_hash, updated_at = CURRENT_TIMESTAMP WHERE id = :id'
+        );
+
+        return $stmt->execute([
+            ':password_hash' => $passwordHash,
+            ':id' => $userId,
+        ]);
+    }
+
+    public function setPendingEmail(int $userId, string $newEmail): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE Users SET pending_email = :pending_email, updated_at = CURRENT_TIMESTAMP WHERE id = :id'
+        );
+
+        return $stmt->execute([
+            ':pending_email' => trim($newEmail),
+            ':id' => $userId,
+        ]);
+    }
+
+    public function markEmailAsVerified(int $userId): bool
+    {
+        $user = $this->findById($userId);
+        if (!$user) {
+            return false;
+        }
+
+        $newEmail = !empty($user['pending_email']) ? $user['pending_email'] : $user['email'];
+
+        $stmt = $this->pdo->prepare(
+            'UPDATE Users
+             SET email = :email,
+                 pending_email = NULL,
+                 email_verified_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = :id'
+        );
+
+        return $stmt->execute([
+            ':email' => $newEmail,
+            ':id' => $userId,
+        ]);
+    }
+}
 
 ==================================================
 FICHIER : ./app/repositories/ClientRepository.php
@@ -1738,16 +2692,10 @@ class CommandeRepository
         ];
     }
 
-    public function changeStatus(int $id, string $newStatus): void
+    public function changeStatus(int $id, string $newStatus, ?int $changedByUserId = null, ?string $userRole = null): void
     {
-        $allowedTransitions = [
-            'EN_COURS' => ['VALIDEE', 'ANNULEE'],
-            'VALIDEE' => ['LIVREE', 'ANNULEE'],
-            'LIVREE' => [],
-            'ANNULEE' => [],
-        ];
-
-        if (!in_array($newStatus, ['VALIDEE', 'LIVREE', 'ANNULEE'], true)) {
+        $validStatuses = ['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'];
+        if (!in_array($newStatus, $validStatuses, true)) {
             throw new InvalidArgumentException('Statut de commande invalide.');
         }
 
@@ -1764,8 +2712,19 @@ class CommandeRepository
             if ($currentStatus === false) {
                 throw new RuntimeException('Commande introuvable.');
             }
-            if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
-                throw new RuntimeException('Cette transition de statut n’est pas autorisée.');
+
+            if ($userRole !== null) {
+                (new OrderWorkflowService())->assertTransitionAllowed((string) $currentStatus, $newStatus, $userRole);
+            } else {
+                $allowedTransitions = [
+                    'EN_COURS' => ['VALIDEE', 'ANNULEE'],
+                    'VALIDEE' => ['LIVREE', 'ANNULEE'],
+                    'LIVREE' => [],
+                    'ANNULEE' => [],
+                ];
+                if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
+                    throw new DomainException('Cette transition de statut n’est pas autorisée.');
+                }
             }
 
             if ($currentStatus === 'EN_COURS' && $newStatus === 'VALIDEE') {
@@ -1825,6 +2784,20 @@ class CommandeRepository
                 WHERE id = :id AND deleted_at IS NULL
             ");
             $update->execute([':statut' => $newStatus, ':id' => $id]);
+
+            if ($changedByUserId !== null && $changedByUserId > 0) {
+                $hist = $this->pdo->prepare("
+                    INSERT INTO order_status_history (order_id, old_status, new_status, changed_by)
+                    VALUES (:order_id, :old_status, :new_status, :changed_by)
+                ");
+                $hist->execute([
+                    ':order_id' => $id,
+                    ':old_status' => (string) $currentStatus,
+                    ':new_status' => $newStatus,
+                    ':changed_by' => $changedByUserId,
+                ]);
+            }
+
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
@@ -2556,35 +3529,53 @@ FICHIER : ./app/routes.php
 require_once __DIR__ . '/services/AuthService.php';
 AuthService::startSession();
 
-require_once __DIR__ . '/controllers/AuthController.php';
-require_once __DIR__ . '/controllers/ClientController.php';
-require_once __DIR__ . '/controllers/ShopController.php';
-require_once __DIR__ . '/controllers/ProduitController.php';
-require_once __DIR__ . '/controllers/DashboardController.php';
-require_once __DIR__ . '/controllers/UserProfileController.php';
+require_once __DIR__ . '/models/UserModel.php';
+require_once __DIR__ . '/models/TokenModel.php';
+require_once __DIR__ . '/models/AuditLogModel.php';
+require_once __DIR__ . '/models/OrderModel.php';
+require_once __DIR__ . '/models/OrderStatusHistoryModel.php';
 
+require_once __DIR__ . '/services/MailerService.php';
+require_once __DIR__ . '/services/AuditService.php';
+require_once __DIR__ . '/services/OrderWorkflowService.php';
 require_once __DIR__ . '/services/Validator.php';
 require_once __DIR__ . '/services/ClientValidator.php';
 require_once __DIR__ . '/services/UserService.php';
+require_once __DIR__ . '/services/ImageProduitService.php';
 
 require_once __DIR__ . '/repositories/UserRepository.php';
 require_once __DIR__ . '/repositories/ClientRepository.php';
 require_once __DIR__ . '/repositories/ProduitRepository.php';
 require_once __DIR__ . '/repositories/CommandeRepository.php';
-require_once __DIR__ . '/controllers/CommandeController.php';
-require_once __DIR__ . '/services/ImageProduitService.php';
 require_once __DIR__ . '/repositories/ImageProduitRepository.php';
 
-// 1. Route par défaut : Boutique Catalogue (Visiteur par défaut + tous rôles)
+require_once __DIR__ . '/controllers/AuthController.php';
+require_once __DIR__ . '/controllers/ProfileController.php';
+require_once __DIR__ . '/controllers/ClientController.php';
+require_once __DIR__ . '/controllers/ShopController.php';
+require_once __DIR__ . '/controllers/ProduitController.php';
+require_once __DIR__ . '/controllers/DashboardController.php';
+require_once __DIR__ . '/controllers/UserProfileController.php';
+require_once __DIR__ . '/controllers/CommandeController.php';
+require_once __DIR__ . '/controllers/AdminAuditController.php';
+
+// 1. Boutique Catalogue
 Flight::route('GET /', ['ShopController', 'index']);
 
 // API AJAX Panier & Commande Multiple
 Flight::route('GET /api/cart', ['ShopController', 'getCartAjax']);
 Flight::route('POST /api/cart/add-multiple', ['ShopController', 'addMultipleToCartAjax']);
 Flight::route('POST /api/cart/remove', ['ShopController', 'removeCartItemAjax']);
-Flight::route('POST /api/orders/checkout-multiple', ['ShopController', 'checkoutMultipleAjax']);
+Flight::route('POST /api/orders/checkout-multiple', function () {
+    if (AuthService::isLoggedIn() && !AuthService::isEmailVerified()) {
+        http_response_code(403);
+        Flight::json(['ok' => false, 'message' => 'Veuillez vérifier votre adresse e-mail avant de valider une commande.']);
+        return;
+    }
+    ShopController::checkoutMultipleAjax();
+});
 
-// 2. Authentification & Inscription (Inscription = Visiteur uniquement)
+// 2. Authentification, Inscription, Mot de passe oublié & Vérification e-mail
 Flight::route('GET /login', ['AuthController', 'showLogin']);
 Flight::route('POST /login', ['AuthController', 'postLogin']);
 Flight::route('GET /logout', ['AuthController', 'logout']);
@@ -2599,6 +3590,15 @@ Flight::route('POST /register', function () {
 });
 Flight::route('POST /api/validate/register', ['AuthController', 'validateRegisterAjax']);
 
+Flight::route('GET /forgot-password', ['AuthController', 'showForgotPassword']);
+Flight::route('POST /forgot-password', ['AuthController', 'handleForgotPassword']);
+Flight::route('GET /reset-password', ['AuthController', 'showResetPassword']);
+Flight::route('POST /reset-password', ['AuthController', 'handleResetPassword']);
+Flight::route('GET /verify-email', ['AuthController', 'verifyEmail']);
+Flight::route('GET /verify-email/notice', ['AuthController', 'showVerifyNotice']);
+Flight::route('POST /verify-email/resend', ['AuthController', 'resendVerification']);
+
+// Profil utilisateur
 Flight::route('GET /profile', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     UserProfileController::index();
@@ -2607,12 +3607,23 @@ Flight::route('POST /profile', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     UserProfileController::update();
 });
+Flight::route('POST /profile/email', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    ProfileController::requestEmailChange();
+});
 Flight::route('POST /profile/password', function () {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
     UserProfileController::updatePassword();
 });
 
-// 3. Gestionnaire & Administrateur : CRUD Articles / Produits uniquement
+// 3. Produits & Images
+Flight::route('GET /produits', function () {
+    if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])) {
+        Flight::redirect('/produits/manage');
+        return;
+    }
+    ShopController::index();
+});
 Flight::route('GET /produits/manage', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ProduitController::manage();
@@ -2624,14 +3635,30 @@ Flight::route('POST /produits', function () {
 });
 Flight::route('POST /produits/@id', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ProduitController::update((string)$id);
+    ProduitController::update((string) $id);
 });
 Flight::route('POST /produits/@id/delete', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ProduitController::destroy((string)$id);
+    ProduitController::destroy((string) $id);
+});
+Flight::route('POST /produits/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ProduitController::forceDestroy((string) $id);
+});
+Flight::route('POST /produits/@id/images', function ($id) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::addImages((string) $id);
+});
+Flight::route('POST /produits/@id/images/@imgId/replace', function ($id, $imgId) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::replaceImage((string) $id, (string) $imgId);
+});
+Flight::route('POST /produits/@id/images/@imgId/delete', function ($id, $imgId) {
+    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
+    ProduitController::deleteImage((string) $id, (string) $imgId);
 });
 
-// 4. Administrateur uniquement : Dashboard, création compte Gestionnaire & droits
+// 4. Administration : Dashboard, Comptes, Rôles & Journal d'audit
 Flight::route('GET /dashboard', function () {
     AuthService::requireRoles(['Administrateur']);
     DashboardController::index();
@@ -2646,10 +3673,15 @@ Flight::route('POST /dashboard/users/create', function () {
 });
 Flight::route('POST /dashboard/users/@id/role', function ($id) {
     AuthService::requireRoles(['Administrateur']);
-    DashboardController::updateUserRole((string)$id);
+    DashboardController::updateUserRole((string) $id);
+});
+Flight::route('GET /admin/journal', function () {
+    AuthService::requireRoles(['Administrateur']);
+    $controller = new AdminAuditController(new AuditLogModel(Flight::db()));
+    $controller->index();
 });
 
-// 5. Clients (Gestionnaire, Administrateur)
+// 5. Clients
 Flight::route('GET /clients', function () {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
     ClientController::index();
@@ -2664,93 +3696,146 @@ Flight::route('POST /clients', function () {
 });
 Flight::route('GET /clients/@id', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    ClientController::show((string)$id);
+    ClientController::show((string) $id);
 });
 Flight::route('GET /clients/@id/edit', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    ClientController::editForm((string)$id);
+    ClientController::editForm((string) $id);
 });
 Flight::route('POST /clients/@id', function ($id) {
     AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    ClientController::update((string)$id);
+    ClientController::update((string) $id);
 });
 Flight::route('GET /clients/@id/delete', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ClientController::confirmDelete((string)$id);
+    ClientController::confirmDelete((string) $id);
 });
 Flight::route('POST /clients/@id/delete', function ($id) {
     AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ClientController::destroy((string)$id);
+    ClientController::destroy((string) $id);
+});
+Flight::route('POST /clients/@id/force-delete', function ($id) {
+    AuthService::requireRoles(['Administrateur']);
+    ClientController::forceDestroy((string) $id);
+});
+
+// 6. Commandes & Lignes
+Flight::route('GET /commandes', function () {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::index();
+});
+Flight::route('GET /commandes/create', function () {
+    AuthService::requireVerifiedEmail();
+    CommandeController::createForm();
+});
+Flight::route('POST /commandes', function () {
+    AuthService::requireVerifiedEmail();
+    CommandeController::store();
+});
+Flight::route('GET /commandes/@id', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::show((string) $id);
+});
+Flight::route('POST /commandes/@id/status', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::updateStatus((string) $id);
+});
+Flight::route('POST /commandes/@id/lignes', function ($id) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::addLine((string) $id);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::updateLine((string) $id, (string) $ligneId);
+});
+Flight::route('POST /commandes/@id/lignes/@ligneId/delete', function ($id, $ligneId) {
+    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+    CommandeController::deleteLine((string) $id, (string) $ligneId);
 });
 
 Flight::map('notFound', function () {
     http_response_code(404);
     Flight::render('errors/404');
 });
-Flight::route('POST /produits/@id/images', function ($id) {
-    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ProduitController::addImages((string)$id);
-});
 
-Flight::route('POST /produits/@id/images/@imgId/replace', function ($id, $imgId) {
-    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ProduitController::replaceImage((string)$id, (string)$imgId);
-});
+==================================================
+FICHIER : ./app/services/AuditService.php
+==================================================
+<?php
 
-Flight::route('POST /produits/@id/images/@imgId/delete', function ($id, $imgId) {
-    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    ProduitController::deleteImage((string)$id, (string)$imgId);
-});
-Flight::route('GET /commandes', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::index();
-});
-Flight::route('GET /commandes/create', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::createForm();
-});
-Flight::route('POST /commandes', function () {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::store();
-});
-Flight::route('GET /commandes/@id', function ($id) {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::show((string)$id);
-});
-Flight::route('POST /commandes/@id/status', function ($id) {
-    AuthService::requireRoles(['Gestionnaire', 'Administrateur']);
-    CommandeController::updateStatus((string)$id);
-});
+class AuditService
+{
+    private AuditLogModel $auditModel;
 
-// À ajouter juste avant : Flight::route('GET /produits/manage', ...)
-Flight::route('GET /produits', function () {
-    if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])) {
-        Flight::redirect('/produits/manage');
-        return;
+    private const SENSITIVE_KEYS = [
+        'password',
+        'password_hash',
+        'new_password',
+        'token',
+        'raw_token',
+        'token_hash',
+        'reset_token',
+        'secret',
+    ];
+
+    public function __construct(AuditLogModel $auditModel)
+    {
+        $this->auditModel = $auditModel;
     }
-    ShopController::index();
-});
-Flight::route('POST /commandes/@id/lignes', function ($id) {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::addLine((string)$id);
-});
-Flight::route('POST /commandes/@id/lignes/@ligneId', function ($id, $ligneId) {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::updateLine((string)$id, (string)$ligneId);
-});
-Flight::route('POST /commandes/@id/lignes/@ligneId/delete', function ($id, $ligneId) {
-    AuthService::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
-    CommandeController::deleteLine((string)$id, (string)$ligneId);
-});
-Flight::route('POST /clients/@id/force-delete', function ($id) {
-    AuthService::requireRoles(['Administrateur']);
-    ClientController::forceDestroy((string)$id);
-});
 
-Flight::route('POST /produits/@id/force-delete', function ($id) {
-    AuthService::requireRoles(['Administrateur']);
-    ProduitController::forceDestroy((string)$id);
-});
+    public function log(
+        string $action,
+        ?int $actorUserId = null,
+        ?string $targetType = null,
+        ?string $targetId = null,
+        array $details = [],
+        ?string $ipAddress = null
+    ): bool {
+        $safeDetails = $this->sanitizeDetails($details);
+        $encodedDetails = !empty($safeDetails)
+            ? json_encode($safeDetails, JSON_UNESCAPED_UNICODE)
+            : null;
+
+        $ip = $ipAddress ?? ($_SERVER['REMOTE_ADDR'] ?? null);
+
+        return $this->auditModel->insert(
+            $actorUserId,
+            strtoupper(trim($action)),
+            $targetType,
+            $targetId !== null ? (string) $targetId : null,
+            $encodedDetails,
+            $ip
+        );
+    }
+
+    private function sanitizeDetails(array $data): array
+    {
+        $clean = [];
+        foreach ($data as $key => $value) {
+            $normalizedKey = strtolower((string) $key);
+            $isSensitive = false;
+
+            foreach (self::SENSITIVE_KEYS as $sensitive) {
+                if (str_contains($normalizedKey, $sensitive)) {
+                    $isSensitive = true;
+                    break;
+                }
+            }
+
+            if ($isSensitive) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $clean[$key] = $this->sanitizeDetails($value);
+            } else {
+                $clean[$key] = $value;
+            }
+        }
+
+        return $clean;
+    }
+}
 
 ==================================================
 FICHIER : ./app/services/AuthService.php
@@ -2774,6 +3859,12 @@ class AuthService
     public static function isLoggedIn(): bool
     {
         return self::currentUser() !== null;
+    }
+
+    public static function isEmailVerified(): bool
+    {
+        $user = self::currentUser();
+        return $user !== null && !empty($user['email_verified_at']);
     }
 
     public static function roleName(): string
@@ -2808,15 +3899,32 @@ class AuthService
         }
     }
 
+    public static function requireVerifiedEmail(): void
+    {
+        self::requireRoles(['Utilisateur', 'Gestionnaire', 'Administrateur']);
+        if (!self::isEmailVerified()) {
+            $_SESSION['flash'] = [
+                'type' => 'warning',
+                'message' => 'Veuillez vérifier votre adresse e-mail avant de valider une commande.'
+            ];
+            Flight::redirect('/verify-email/notice');
+            exit;
+        }
+    }
+
     public static function login(array $userRow): void
     {
         self::startSession();
         session_regenerate_id(true);
+        $_SESSION['user_id'] = (int)$userRow['id'];
+        $_SESSION['user_role'] = $userRow['role_libelle'] ?? 'Utilisateur';
         $_SESSION['user'] = [
             'id' => (int)$userRow['id'],
             'nom' => $userRow['nom'],
             'prenom' => $userRow['prenom'],
             'email' => $userRow['email'],
+            'pending_email' => $userRow['pending_email'] ?? null,
+            'email_verified_at' => $userRow['email_verified_at'] ?? null,
             'role_id' => (int)$userRow['role_id'],
             'role_libelle' => $userRow['role_libelle'] ?? 'Utilisateur',
         ];
@@ -3012,6 +4120,124 @@ SVG;
 }
 
 ==================================================
+FICHIER : ./app/services/MailerService.php
+==================================================
+<?php
+
+class MailerService
+{
+    private string $logFilePath;
+
+    public function __construct(?string $logFilePath = null)
+    {
+        $this->logFilePath = $logFilePath ?? __DIR__ . '/../../storage/logs/mails.log';
+        $dir = dirname($this->logFilePath);
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+    }
+
+    public function sendPasswordResetLink(string $toEmail, string $resetUrl, string $expiresAt): bool
+    {
+        $body = sprintf(
+            "Objet : Réinitialisation de votre mot de passe\n"
+            . "Lien (valable jusqu'au %s) : %s\n"
+            . "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.",
+            $expiresAt,
+            $resetUrl
+        );
+
+        return $this->writeLog($toEmail, $body);
+    }
+
+    public function sendEmailVerificationLink(string $toEmail, string $verifyUrl, bool $isEmailChange = false): bool
+    {
+        $subject = $isEmailChange
+            ? 'Confirmation de votre nouvelle adresse e-mail'
+            : 'Vérification de votre adresse e-mail';
+
+        $body = sprintf(
+            "Objet : %s\n"
+            . "Cliquez sur ce lien pour confirmer votre adresse : %s",
+            $subject,
+            $verifyUrl
+        );
+
+        return $this->writeLog($toEmail, $body);
+    }
+
+    private function writeLog(string $toEmail, string $content): bool
+    {
+        $entry = sprintf(
+            "[%s] TO: %s\n%s\n%s\n",
+            date('Y-m-d H:i:s'),
+            $toEmail,
+            $content,
+            str_repeat('-', 50)
+        );
+
+        return file_put_contents($this->logFilePath, $entry, FILE_APPEND | LOCK_EX) !== false;
+    }
+}
+
+==================================================
+FICHIER : ./app/services/OrderWorkflowService.php
+==================================================
+<?php
+
+class OrderWorkflowService
+{
+    private const ALLOWED_TRANSITIONS = [
+        'EN_COURS' => [
+            'VALIDEE' => ['Administrateur', 'Gestionnaire'],
+            'ANNULEE' => ['Administrateur', 'Gestionnaire', 'Utilisateur'],
+        ],
+        'VALIDEE' => [
+            'LIVREE'  => ['Administrateur', 'Gestionnaire'],
+            'ANNULEE' => ['Administrateur', 'Gestionnaire'],
+        ],
+        'LIVREE'  => [],
+        'ANNULEE' => [],
+    ];
+
+    public function assertTransitionAllowed(string $currentStatus, string $nextStatus, string $userRole): void
+    {
+        if ($currentStatus === $nextStatus) {
+            throw new DomainException('La commande possède déjà ce statut.');
+        }
+
+        $nextMap = self::ALLOWED_TRANSITIONS[$currentStatus] ?? null;
+        if ($nextMap === null || !array_key_exists($nextStatus, $nextMap)) {
+            throw new DomainException(
+                sprintf("Transition interdite de '%s' vers '%s'.", $currentStatus, $nextStatus)
+            );
+        }
+
+        $allowedRoles = $nextMap[$nextStatus];
+        if (!in_array($userRole, $allowedRoles, true)) {
+            throw new RuntimeException(
+                sprintf("Le rôle '%s' n'est pas autorisé à passer la commande en '%s'.", $userRole, $nextStatus),
+                403
+            );
+        }
+    }
+
+    public function getAllowedNextStatuses(string $currentStatus, string $userRole): array
+    {
+        $nextMap = self::ALLOWED_TRANSITIONS[$currentStatus] ?? [];
+        $result = [];
+
+        foreach ($nextMap as $targetStatus => $roles) {
+            if (in_array($userRole, $roles, true)) {
+                $result[] = $targetStatus;
+            }
+        }
+
+        return $result;
+    }
+}
+
+==================================================
 FICHIER : ./app/services/UserService.php
 ==================================================
 <?php
@@ -3084,6 +4310,161 @@ class Validator {
   }
 }
 
+
+==================================================
+FICHIER : ./app/views/admin/journal.php
+==================================================
+<?php
+require __DIR__ . '/../layout/header.php';
+
+function auditPageUrl(int $p, array $filters): string {
+    $params = array_filter([
+        'page'      => $p,
+        'action'    => $filters['action'] ?? '',
+        'user_id'   => $filters['user_id'] ?? '',
+        'date_from' => $filters['date_from'] ?? '',
+        'date_to'   => $filters['date_to'] ?? '',
+    ], fn($v) => $v !== '' && $v !== null);
+    return '/admin/journal' . ($params ? '?' . http_build_query($params) : '');
+}
+?>
+
+<div class="kibo-toolbar">
+  <div>
+    <h1 style="font-size:1.35rem; margin:0; color:var(--kibo-dark);">📜 Journal des actions sensibles (<?= (int) $pagination['total_items'] ?>)</h1>
+    <small style="color:var(--kibo-muted);">Traçabilité des connexions échouées, changements de rôles, suppressions et statuts.</small>
+  </div>
+  <a href="/dashboard" class="btn-kibo btn-kibo-outline">Retour Dashboard</a>
+</div>
+
+<div class="kibo-card">
+  <form method="get" action="/admin/journal" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:0.75rem; align-items:end;">
+    <div>
+      <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:0.25rem;">Action</label>
+      <select name="action" class="form-control-kibo">
+        <option value="">Toutes les actions</option>
+        <?php foreach ($actions as $act): ?>
+          <option value="<?= e($act) ?>" <?= ($filters['action'] ?? '') === $act ? 'selected' : '' ?>><?= e($act) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <div>
+      <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:0.25rem;">Utilisateur</label>
+      <select name="user_id" class="form-control-kibo">
+        <option value="">Tous les utilisateurs</option>
+        <?php foreach ($actors as $actor): ?>
+          <option value="<?= (int) $actor['id'] ?>" <?= ((string) ($filters['user_id'] ?? '') === (string) $actor['id']) ? 'selected' : '' ?>>
+            #<?= (int) $actor['id'] ?> — <?= e($actor['email']) ?>
+          </option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+
+    <div>
+      <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:0.25rem;">Date début</label>
+      <input type="date" name="date_from" class="form-control-kibo" value="<?= e($filters['date_from'] ?? '') ?>">
+    </div>
+
+    <div>
+      <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:0.25rem;">Date fin</label>
+      <input type="date" name="date_to" class="form-control-kibo" value="<?= e($filters['date_to'] ?? '') ?>">
+    </div>
+
+    <div style="display:flex; gap:0.45rem;">
+      <button type="submit" class="btn-kibo btn-kibo-primary">Filtrer</button>
+      <a href="/admin/journal" class="btn-kibo btn-kibo-outline">Réinitialiser</a>
+    </div>
+  </form>
+</div>
+
+<?php if (empty($logs)): ?>
+  <div class="kibo-card" style="text-align:center; padding:2rem; color:var(--kibo-muted);">
+    Aucune entrée trouvée dans le journal pour ces critères.
+  </div>
+<?php else: ?>
+  <div class="kibo-card" style="overflow-x:auto; padding:0;">
+    <table class="kibo-table">
+      <thead>
+        <tr>
+          <th>Date / Heure</th>
+          <th>Action</th>
+          <th>Auteur</th>
+          <th>Cible</th>
+          <th>Détails</th>
+          <th>IP</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($logs as $log): ?>
+          <tr>
+            <td style="white-space:nowrap; font-size:0.85rem;"><?= e($log['created_at']) ?></td>
+            <td><span class="role-pill"><?= e($log['action']) ?></span></td>
+            <td style="font-size:0.88rem;">
+              <?= $log['user_email'] ? e($log['user_email']) . ' (#' . (int) $log['user_id'] . ')' : '<em>Anonyme / Système</em>' ?>
+            </td>
+            <td style="font-size:0.88rem;">
+              <?= e(($log['target_type'] ?? '—') . ($log['target_id'] ? ' #' . $log['target_id'] : '')) ?>
+            </td>
+            <td style="font-size:0.82rem; font-family:monospace;"><?= e($log['details'] ?? '—') ?></td>
+            <td style="font-size:0.82rem;"><?= e($log['ip_address'] ?? '—') ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+
+  <?php if ($pagination['total_pages'] > 1): ?>
+    <div style="display:flex; justify-content:center; gap:0.4rem; margin-top:1rem; flex-wrap:wrap;">
+      <?php for ($p = 1; $p <= $pagination['total_pages']; $p++): ?>
+        <a href="<?= e(auditPageUrl($p, $filters)) ?>"
+           class="btn-kibo <?= $p === $pagination['current_page'] ? 'btn-kibo-primary' : 'btn-kibo-outline' ?>"
+           style="padding:0.35rem 0.7rem; font-size:0.85rem;">
+          <?= $p ?>
+        </a>
+      <?php endfor; ?>
+    </div>
+  <?php endif; ?>
+<?php endif; ?>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
+==================================================
+FICHIER : ./app/views/auth/forgot_password.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div style="max-width:460px; margin:2rem auto;">
+  <div class="kibo-card" style="padding:1.5rem;">
+    <h1 style="font-size:1.3rem; margin-bottom:0.35rem; color:var(--kibo-dark);">🔑 Mot de passe oublié</h1>
+    <p style="font-size:0.9rem; color:var(--kibo-muted); margin-bottom:1.25rem;">
+      Saisissez votre adresse e-mail pour recevoir un lien de réinitialisation valable 1 heure.
+    </p>
+
+    <?php if (!empty($flash)): ?>
+      <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+      <div role="alert" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+        <?= e($flash['message'] ?? '') ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="/forgot-password" data-disable-on-submit>
+      <div style="margin-bottom:1rem;">
+        <label for="email" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Adresse e-mail *</label>
+        <input id="email" name="email" type="email" class="form-control-kibo" required placeholder="exemple@papeterie.mg">
+      </div>
+      <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
+        Envoyer le lien de réinitialisation
+      </button>
+    </form>
+
+    <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--kibo-border); text-align:center; font-size:0.9rem;">
+      <a href="/login" style="color:var(--kibo-primary); font-weight:600;">← Retour à la connexion</a>
+    </div>
+  </div>
+</div>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
 
 ==================================================
 FICHIER : ./app/views/auth/login.php
@@ -3199,8 +4580,8 @@ require __DIR__ . '/../layout/header.php';
       </button>
     </form>
 
-    <div class="auth-footer">
-      <a href="/register">Créer un compte</a>
+<div class="auth-footer">
+      <a href="/register">Créer un compte</a> · <a href="/forgot-password">Mot de passe oublié ?</a>
     </div>
   </div>
 </div>
@@ -3370,7 +4751,88 @@ require __DIR__ . '/../layout/header.php';
   </div>
 </div>
 
-<script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
+<script src="/public/js/validation-ajax.js" defer></script>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
+==================================================
+FICHIER : ./app/views/auth/reset_password.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div style="max-width:460px; margin:2rem auto;">
+  <div class="kibo-card" style="padding:1.5rem;">
+    <h1 style="font-size:1.3rem; margin-bottom:0.35rem; color:var(--kibo-dark);">🔒 Nouveau mot de passe</h1>
+    <p style="font-size:0.9rem; color:var(--kibo-muted); margin-bottom:1.25rem;">
+      Choisissez un nouveau mot de passe sécurisé (8 caractères minimum).
+    </p>
+
+    <?php if (!empty($flash)): ?>
+      <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+      <div role="alert" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+        <?= e($flash['message'] ?? '') ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="/reset-password" data-disable-on-submit>
+      <input type="hidden" name="token" value="<?= e($token ?? '') ?>">
+
+      <div style="margin-bottom:1rem;">
+        <label for="password" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Nouveau mot de passe *</label>
+        <input id="password" name="password" type="password" class="form-control-kibo" required minlength="8">
+      </div>
+
+      <div style="margin-bottom:1.15rem;">
+        <label for="password_confirm" style="display:block; font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">Confirmer le mot de passe *</label>
+        <input id="password_confirm" name="password_confirm" type="password" class="form-control-kibo" required minlength="8">
+      </div>
+
+      <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
+        Enregistrer le nouveau mot de passe
+      </button>
+    </form>
+  </div>
+</div>
+
+<?php require __DIR__ . '/../layout/footer.php'; ?>
+
+==================================================
+FICHIER : ./app/views/auth/verify_notice.php
+==================================================
+<?php require __DIR__ . '/../layout/header.php'; ?>
+
+<div style="max-width:520px; margin:2rem auto;">
+  <div class="kibo-card" style="padding:1.5rem;">
+    <h1 style="font-size:1.3rem; margin-bottom:0.4rem; color:var(--kibo-dark);">✉️ Vérification de votre adresse e-mail</h1>
+    <p style="font-size:0.92rem; color:var(--kibo-muted); margin-bottom:1rem;">
+      Pour passer ou valider des commandes sur la papeterie, votre adresse e-mail doit être confirmée.
+      Consultez le lien de vérification généré (journal <code>storage/logs/mails.log</code> en mode démonstration).
+    </p>
+
+    <?php if (!empty($flash)): ?>
+      <?php $isErr = ($flash['type'] ?? '') === 'danger'; ?>
+      <div role="status" style="padding:0.75rem 1rem; border-radius:8px; margin-bottom:1rem; background:<?= $isErr ? '#fee2e2' : '#def7ec' ?>; color:<?= $isErr ? '#991b1b' : '#03543f' ?>; border:1px solid <?= $isErr ? '#fca5a5' : '#84e1bc' ?>;">
+        <?= e($flash['message'] ?? '') ?>
+      </div>
+    <?php endif; ?>
+
+    <form method="post" action="/verify-email/resend" data-disable-on-submit>
+      <?php if (empty($user)): ?>
+        <div style="margin-bottom:0.9rem;">
+          <label for="email" style="display:block; font-weight:700; font-size:0.88rem; margin-bottom:0.3rem;">Votre adresse e-mail</label>
+          <input id="email" name="email" type="email" class="form-control-kibo" required>
+        </div>
+      <?php else: ?>
+        <p style="font-size:0.9rem; margin-bottom:1rem;">
+          Adresse concernée : <strong><?= e(!empty($user['pending_email']) ? $user['pending_email'] : $user['email']) ?></strong>
+        </p>
+      <?php endif; ?>
+      <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">
+        Renvoyer le lien de vérification
+      </button>
+    </form>
+  </div>
+</div>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
 
@@ -3383,7 +4845,7 @@ FICHIER : ./app/views/clients/delete.php
 <head>
   <meta charset="UTF-8">
   <title>Confirmer la suppression</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-5">
@@ -3923,7 +5385,7 @@ FICHIER : ./app/views/commandes/create.php
 <head>
   <meta charset="UTF-8">
   <title>Nouvelle commande — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-4">
@@ -3999,7 +5461,7 @@ function cmdPageUrl(int $p, string $search, string $statut): string {
 <head>
   <meta charset="UTF-8">
   <title>Commandes — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-4">
@@ -4119,11 +5581,33 @@ FICHIER : ./app/views/commandes/show.php
   </div>
 <?php endif; ?>
 
-<section class="kibo-card" aria-labelledby="order-customer-heading">
-  <h2 id="order-customer-heading">Client</h2>
-  <p><?= e(trim(($commande['client_prenom'] ?? '') . ' ' . $commande['client_nom'])) ?></p>
-  <?php if (!empty($commande['user_nom'])): ?>
-    <p>Commande saisie par <?= e(trim(($commande['user_prenom'] ?? '') . ' ' . $commande['user_nom'])) ?></p>
+<section class="kibo-card" aria-labelledby="order-history-heading">
+  <h2 id="order-history-heading">Historique des changements de statut</h2>
+  <?php if (empty($statusHistory)): ?>
+    <p style="color:var(--kibo-muted); font-size:0.9rem;">Aucun changement de statut enregistré pour cette commande.</p>
+  <?php else: ?>
+    <div style="overflow-x:auto;">
+      <table class="kibo-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Ancien statut</th>
+            <th>Nouveau statut</th>
+            <th>Modifié par</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($statusHistory as $h): ?>
+            <tr>
+              <td><?= e($h['created_at']) ?></td>
+              <td><?= e($h['old_status']) ?></td>
+              <td><strong><?= e($h['new_status']) ?></strong></td>
+              <td><?= e(trim(($h['changed_by_prenom'] ?? '') . ' ' . ($h['changed_by_nom'] ?? '')) ?: ($h['changed_by_email'] ?? '#' . (int) $h['changed_by'])) ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   <?php endif; ?>
 </section>
 
@@ -4382,7 +5866,7 @@ FICHIER : ./app/views/errors/403.php
 <head>
   <meta charset="UTF-8">
   <title>403 — Accès refusé</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-5 text-center">
@@ -4402,7 +5886,7 @@ FICHIER : ./app/views/errors/404.php
 <head>
   <meta charset="UTF-8">
   <title>404 — Page introuvable</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-5 text-center">
@@ -4503,17 +5987,21 @@ FICHIER : ./app/views/layout/header.php
 ==================================================
 <?php
 if (!function_exists('e')) {
-    function e($v) { return htmlspecialchars((string)($v ?? ''), ENT_QUOTES, 'UTF-8'); }
+  function e($v)
+  {
+    return htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+  }
 }
 $currentUser = AuthService::currentUser();
 $role = AuthService::roleName(); // 'Visiteur' par défaut
 $cart = $_SESSION['cart'] ?? [];
 $cartCount = array_sum(array_column($cart, 'quantite'));
 $currentUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-$baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selon VirtualHost
+$baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
 ?>
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -4521,131 +6009,155 @@ $baseUrl = ''; // Mettre '/flight-mvc-validation-skeleton/public' si besoin selo
   <link rel="stylesheet" href="<?= $baseUrl ?>/css/bootstrap.min.css">
   <link rel="stylesheet" href="<?= $baseUrl ?>/css/kibo-offline.css">
 </head>
+
 <body>
 
-<header class="kibo-header">
-  <div class="kibo-topbar">
-    <span>📍 Papeterie & Fournitures — Antananarivo | Livraison rapide</span>
-    <span>
-      Identifiant :
-      <strong>
-        <?= $currentUser ? e($currentUser['prenom'] . ' ' . $currentUser['nom']) : 'Visiteur Invité' ?>
-      </strong>
-      (Rôle : <u><?= e($role) ?></u>)
-    </span>
-  </div>
-
-  <div class="kibo-navbar">
-    <div style="display:flex; align-items:center; gap:0.6rem;">
-      <button type="button" class="btn-kibo btn-kibo-outline mobile-menu-btn" id="toggleSidebarBtn">☰ Filtres</button>
-      <a href="<?= $baseUrl ?>/" class="kibo-brand">
-        <span class="kibo-brand-badge">KIBO</span>
-        <span>PAPETERIE</span>
-      </a>
-    </div>
-
-    <!-- Barre de recherche globale -->
-    <form method="get" action="<?= $baseUrl ?>/" class="kibo-search" data-debounced-search>
-      <input type="text" name="q" id="globalSearchInput" placeholder="Rechercher cahier, ramette A4, stylo, référence..." value="<?= e($_GET['q'] ?? '') ?>">
-      <?php if (!empty($_GET['categorie_id'])): ?>
-        <input type="hidden" name="categorie_id" value="<?= (int)$_GET['categorie_id'] ?>">
-      <?php endif; ?>
-      <button type="submit">Rechercher</button>
-    </form>
-
-    <!-- Actions droite : Identifiant, Login/Register/Logout, Panier -->
-    <div class="kibo-actions">
-      <span class="role-pill role-<?= e($role) ?>">
-        👤 <?= $currentUser ? e($currentUser['prenom']) : 'Visiteur' ?>
+  <header class="kibo-header">
+    <div class="kibo-topbar">
+      <span>📍 Papeterie & Fournitures — Antananarivo | Livraison rapide</span>
+      <span>
+        Identifiant :
+        <strong>
+          <?= $currentUser ? e($currentUser['prenom'] . ' ' . $currentUser['nom']) : 'Visiteur Invité' ?>
+        </strong>
+        (Rôle : <u><?= e($role) ?></u>)
       </span>
+    </div>
 
-      <?php if (!$currentUser): ?>
-        <a href="<?= $baseUrl ?>/login" class="btn-kibo btn-kibo-outline">Connexion</a>
-        <a href="<?= $baseUrl ?>/register" class="btn-kibo btn-kibo-primary">Inscription</a>
-      <?php else: ?>
-        <a href="<?= $baseUrl ?>/profile" class="btn-kibo btn-kibo-outline">Mon profil</a>
-        <a href="<?= $baseUrl ?>/logout" class="btn-kibo btn-kibo-outline">Déconnexion</a>
+    <div class="kibo-navbar">
+      <div style="display:flex; align-items:center; gap:0.6rem;">
+        <button type="button" class="btn-kibo btn-kibo-outline mobile-menu-btn" id="toggleSidebarBtn">☰ Filtres</button>
+        <a href="<?= $baseUrl ?>/" class="kibo-brand">
+          <span class="kibo-brand-badge">KIBO</span>
+          <span>PAPETERIE</span>
+        </a>
+      </div>
+
+      <!-- Barre de recherche globale -->
+      <form method="get" action="<?= $baseUrl ?>/" class="kibo-search" data-debounced-search>
+        <input type="text" name="q" id="globalSearchInput"
+          placeholder="Rechercher cahier, ramette A4, stylo, référence..." value="<?= e($_GET['q'] ?? '') ?>">
+        <?php if (!empty($_GET['categorie_id'])): ?>
+          <input type="hidden" name="categorie_id" value="<?= (int) $_GET['categorie_id'] ?>">
+        <?php endif; ?>
+        <button type="submit">Rechercher</button>
+      </form>
+
+      <!-- Actions droite : Identifiant, Login/Register/Logout, Panier -->
+      <div class="kibo-actions">
+        <span class="role-pill role-<?= e($role) ?>">
+          👤 <?= $currentUser ? e($currentUser['prenom']) : 'Visiteur' ?>
+        </span>
+
+        <?php if (!$currentUser): ?>
+          <a href="<?= $baseUrl ?>/login" class="btn-kibo btn-kibo-outline">Connexion</a>
+          <a href="<?= $baseUrl ?>/register" class="btn-kibo btn-kibo-primary">Inscription</a>
+        <?php else: ?>
+          <a href="<?= $baseUrl ?>/profile" class="btn-kibo btn-kibo-outline">Mon profil</a>
+          <a href="<?= $baseUrl ?>/logout" class="btn-kibo btn-kibo-outline">Déconnexion</a>
+        <?php endif; ?>
+
+        <!-- Panier (0 par défaut pour Visiteur) -->
+        <button type="button" class="btn-kibo cart-btn" id="openCartBtn">
+          🛒 Panier <span class="cart-badge" id="headerCartCount"><?= (int) $cartCount ?></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="kibo-wrapper">
+    <!-- SIDEBAR GÉNÉRALISÉE & RESTRICTIONS PAR RÔLE -->
+    <aside class="kibo-sidebar" id="kiboSidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-title">Navigation Boutique</div>
+        <ul class="sidebar-menu">
+          <li><a href="<?= $baseUrl ?>/" class="<?= $currentUri === '/' ? 'active' : '' ?>">🏪 Catalogue Papeterie</a>
+          </li>
+          <?php if (AuthService::hasRole(['Utilisateur', 'Gestionnaire', 'Administrateur'])): ?>
+            <li><a href="<?= $baseUrl ?>/clients"
+                class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
+          <?php endif; ?>
+        </ul>
+      </div>
+
+      <!-- Section Gestionnaire & Admin : CRUD Produits -->
+      <?php if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])): ?>
+        <div class="sidebar-section">
+          <div class="sidebar-title">Navigation Boutique</div>
+          <ul class="sidebar-menu">
+            <li><a href="<?= $baseUrl ?>/" class="<?= $currentUri === '/' ? 'active' : '' ?>">🏪 Catalogue Papeterie</a>
+            </li>
+            <?php if (AuthService::hasRole(['Utilisateur', 'Gestionnaire', 'Administrateur'])): ?>
+              <li><a href="<?= $baseUrl ?>/commandes"
+                  class="<?= str_starts_with($currentUri, '/commandes') ? 'active' : '' ?>">📦 Commandes</a></li>
+              <li><a href="<?= $baseUrl ?>/clients"
+                  class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
+            <?php endif; ?>
+          </ul>
+        </div>
       <?php endif; ?>
 
-      <!-- Panier (0 par défaut pour Visiteur) -->
-      <button type="button" class="btn-kibo cart-btn" id="openCartBtn">
-        🛒 Panier <span class="cart-badge" id="headerCartCount"><?= (int)$cartCount ?></span>
-      </button>
-    </div>
-  </div>
-</header>
-
-<div class="kibo-wrapper">
-  <!-- SIDEBAR GÉNÉRALISÉE & RESTRICTIONS PAR RÔLE -->
-  <aside class="kibo-sidebar" id="kiboSidebar">
-    <div class="sidebar-section">
-      <div class="sidebar-title">Navigation Boutique</div>
-      <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/" class="<?= $currentUri === '/' ? 'active' : '' ?>">🏪 Catalogue Papeterie</a></li>
-        <?php if (AuthService::hasRole(['Utilisateur', 'Gestionnaire', 'Administrateur'])): ?>
-          <li><a href="<?= $baseUrl ?>/clients" class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
+      <!-- Section Administrateur uniquement : Dashboard & Droits -->
+      <?php if (AuthService::hasRole(['Administrateur'])): ?>
+        <?php if (AuthService::hasRole(['Administrateur'])): ?>
+          <div class="sidebar-section">
+            <div class="sidebar-title">Administration</div>
+            <ul class="sidebar-menu">
+              <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊
+                  Dashboard & Stats</a></li>
+              <li><a href="<?= $baseUrl ?>/dashboard/users"
+                  class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a>
+              </li>
+              <li><a href="<?= $baseUrl ?>/admin/journal"
+                  class="<?= str_starts_with($currentUri, '/admin/journal') ? 'active' : '' ?>">📜 Journal d'audit</a></li>
+            </ul>
+          </div>
         <?php endif; ?>
-      </ul>
-    </div>
+      <?php endif; ?>
 
-    <!-- Section Gestionnaire & Admin : CRUD Produits -->
-    <?php if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])): ?>
-    <div class="sidebar-section">
-      <div class="sidebar-title">Espace Gestionnaire</div>
-      <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/produits/manage" class="<?= str_starts_with($currentUri, '/produits') ? 'active' : '' ?>">📦 CRUD Articles & Stock</a></li>
-      </ul>
-    </div>
-    <?php endif; ?>
-
-    <!-- Section Administrateur uniquement : Dashboard & Droits -->
-    <?php if (AuthService::hasRole(['Administrateur'])): ?>
-    <div class="sidebar-section">
-      <div class="sidebar-title">Administration</div>
-      <ul class="sidebar-menu">
-        <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊 Dashboard & Stats</a></li>
-        <li><a href="<?= $baseUrl ?>/dashboard/users" class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a></li>
-      </ul>
-    </div>
-    <?php endif; ?>
-
-    <!-- Filtres catalogue (affichés si $categories est disponible) -->
-    <?php if (!empty($categories)): ?>
-    <div class="sidebar-section">
-      <div class="sidebar-title">Catégories</div>
-      <ul class="sidebar-menu">
-        <li>
-          <a href="<?= $baseUrl ?>/" class="<?= empty($selectedCat) ? 'active' : '' ?>">Toutes les catégories</a>
-        </li>
-        <?php foreach ($categories as $cat): ?>
-          <li>
-            <a href="<?= $baseUrl ?>/?categorie_id=<?= (int)$cat['id'] ?>" class="<?= ((int)($selectedCat ?? 0) === (int)$cat['id']) ? 'active' : '' ?>">
-              <?= e($cat['libelle']) ?>
-            </a>
-          </li>
-        <?php endforeach; ?>
-      </ul>
-    </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-title">Filtrer par Prix (Ar)</div>
-      <form method="get" action="<?= $baseUrl ?>/">
-        <?php if (!empty($_GET['q'])): ?><input type="hidden" name="q" value="<?= e($_GET['q']) ?>"><?php endif; ?>
-        <?php if (!empty($selectedCat)): ?><input type="hidden" name="categorie_id" value="<?= (int)$selectedCat ?>"><?php endif; ?>
-        <div style="display:flex; gap:0.4rem; margin-bottom:0.5rem;">
-          <input type="number" name="prix_min" class="form-control-kibo" placeholder="Min" value="<?= e($_GET['prix_min'] ?? '') ?>">
-          <input type="number" name="prix_max" class="form-control-kibo" placeholder="Max" value="<?= e($_GET['prix_max'] ?? '') ?>">
+      <!-- Filtres catalogue (affichés si $categories est disponible) -->
+      <?php if (!empty($categories)): ?>
+        <div class="sidebar-section">
+          <div class="sidebar-title">Catégories</div>
+          <ul class="sidebar-menu">
+            <li>
+              <a href="<?= $baseUrl ?>/" class="<?= empty($selectedCat) ? 'active' : '' ?>">Toutes les catégories</a>
+            </li>
+            <?php foreach ($categories as $cat): ?>
+              <li>
+                <a href="<?= $baseUrl ?>/?categorie_id=<?= (int) $cat['id'] ?>"
+                  class="<?= ((int) ($selectedCat ?? 0) === (int) $cat['id']) ? 'active' : '' ?>">
+                  <?= e($cat['libelle']) ?>
+                </a>
+              </li>
+            <?php endforeach; ?>
+          </ul>
         </div>
-        <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.85rem; margin-bottom:0.6rem;">
-          <input type="checkbox" name="en_stock" value="1" <?= !empty($_GET['en_stock']) ? 'checked' : '' ?>> En stock uniquement
-        </label>
-        <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">Appliquer filtres</button>
-      </form>
-    </div>
-    <?php endif; ?>
-  </aside>
 
-  <main class="kibo-main">
+        <div class="sidebar-section">
+          <div class="sidebar-title">Filtrer par Prix (Ar)</div>
+          <form method="get" action="<?= $baseUrl ?>/">
+            <?php if (!empty($_GET['q'])): ?><input type="hidden" name="q" value="<?= e($_GET['q']) ?>"><?php endif; ?>
+            <?php if (!empty($selectedCat)): ?><input type="hidden" name="categorie_id"
+                value="<?= (int) $selectedCat ?>"><?php endif; ?>
+            <div style="display:flex; gap:0.4rem; margin-bottom:0.5rem;">
+              <input type="number" name="prix_min" class="form-control-kibo" placeholder="Min"
+                value="<?= e($_GET['prix_min'] ?? '') ?>">
+              <input type="number" name="prix_max" class="form-control-kibo" placeholder="Max"
+                value="<?= e($_GET['prix_max'] ?? '') ?>">
+            </div>
+            <label style="display:flex; align-items:center; gap:0.4rem; font-size:0.85rem; margin-bottom:0.6rem;">
+              <input type="checkbox" name="en_stock" value="1" <?= !empty($_GET['en_stock']) ? 'checked' : '' ?>> En stock
+              uniquement
+            </label>
+            <button type="submit" class="btn-kibo btn-kibo-primary" style="width:100%; justify-content:center;">Appliquer
+              filtres</button>
+          </form>
+        </div>
+      <?php endif; ?>
+    </aside>
+
+    <main class="kibo-main">
 
 ==================================================
 FICHIER : ./app/views/produits/index.php
@@ -4679,7 +6191,7 @@ function sortLink(string $col, string $label, string $currentSort, string $curre
 <head>
   <meta charset="UTF-8">
   <title>Produits — Papeterie</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-4">
@@ -5009,24 +6521,28 @@ FICHIER : ./app/views/profile/index.php
 <?php endif; ?>
 
 <section class="kibo-card">
-  <h2>Informations personnelles</h2>
-  <form method="post" action="/profile" data-disable-on-submit>
-    <div class="form-group">
-      <label for="nom">Nom</label>
-      <input id="nom" name="nom" class="form-control-kibo" value="<?= e($values['nom'] ?? '') ?>" required minlength="2">
-      <?php if (!empty($errors['nom'])): ?><small role="alert"><?= e($errors['nom']) ?></small><?php endif; ?>
+  <h2>Vérification et changement d'adresse e-mail</h2>
+  <?php $sessUser = AuthService::currentUser(); ?>
+  <p style="margin-bottom:0.75rem;">
+    Statut actuel :
+    <?php if (!empty($sessUser['email_verified_at'])): ?>
+      <strong style="color:var(--kibo-success);">✔ Adresse vérifiée</strong> (<?= e($sessUser['email_verified_at']) ?>)
+    <?php else: ?>
+      <strong style="color:var(--kibo-primary);">✖ Adresse non vérifiée</strong> — <a href="/verify-email/notice" style="text-decoration:underline;">Vérifier maintenant</a>
+    <?php endif; ?>
+  </p>
+  <?php if (!empty($sessUser['pending_email'])): ?>
+    <p style="background:#fef3c7; color:#92400e; padding:0.6rem 0.85rem; border-radius:6px; font-size:0.88rem; margin-bottom:0.85rem;">
+      Nouvelle adresse en attente de confirmation : <strong><?= e($sessUser['pending_email']) ?></strong>. Votre adresse actuelle reste active jusqu'au clic sur le lien reçu.
+    </p>
+  <?php endif; ?>
+
+  <form method="post" action="/profile/email" data-disable-on-submit style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:end;">
+    <div style="flex:1; min-width:220px;">
+      <label for="new_email" style="display:block; font-weight:700; font-size:0.85rem; margin-bottom:0.25rem;">Nouvelle adresse e-mail</label>
+      <input id="new_email" name="email" type="email" class="form-control-kibo" required placeholder="nouvelle.adresse@papeterie.mg">
     </div>
-    <div class="form-group">
-      <label for="prenom">Prénom</label>
-      <input id="prenom" name="prenom" class="form-control-kibo" value="<?= e($values['prenom'] ?? '') ?>" required minlength="2">
-      <?php if (!empty($errors['prenom'])): ?><small role="alert"><?= e($errors['prenom']) ?></small><?php endif; ?>
-    </div>
-    <div class="form-group">
-      <label for="email">Adresse e-mail</label>
-      <input id="email" name="email" type="email" class="form-control-kibo" value="<?= e($values['email'] ?? '') ?>" required>
-      <?php if (!empty($errors['email'])): ?><small role="alert"><?= e($errors['email']) ?></small><?php endif; ?>
-    </div>
-    <button type="submit" class="btn-kibo btn-kibo-primary">Enregistrer le profil</button>
+    <button type="submit" class="btn-kibo btn-kibo-outline">Demander le changement d'e-mail</button>
   </form>
 </section>
 
@@ -5161,149 +6677,486 @@ FICHIER : ./app/views/shop/index.php
 ==================================================
 FICHIER : ./database/schema.sql
 ==================================================
+
+-- ============================================================
+-- BASE DE DONNEES : PAPETERIE
+-- SGBD : SQLite
+-- Fichier : schema.sql
+-- ============================================================
+
 PRAGMA foreign_keys = ON;
 
--- 1. Rôles applicatifs
+-- ============================================================
+-- 1. ROLES
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS Role (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2)
+    libelle TEXT NOT NULL UNIQUE
+        CHECK (length(trim(libelle)) >= 2)
 );
 
--- 2. Utilisateurs de l'application (employés, gestionnaires, admins)
+-- ============================================================
+-- 2. UTILISATEURS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS Users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL CHECK (length(trim(nom)) >= 2),
-    prenom TEXT NOT NULL CHECK (length(trim(prenom)) >= 2),
+
+    nom TEXT NOT NULL
+        CHECK (length(trim(nom)) >= 2),
+
+    prenom TEXT NOT NULL
+        CHECK (length(trim(prenom)) >= 2),
+
     email TEXT NOT NULL UNIQUE,
+
     password_hash TEXT NOT NULL,
-    telephone TEXT NOT NULL CHECK (length(telephone) BETWEEN 8 AND 15),
+
+    telephone TEXT NOT NULL
+        CHECK (length(telephone) BETWEEN 8 AND 15),
+
     role_id INTEGER NOT NULL DEFAULT 2,
-    actif INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0, 1)),
+
+    actif INTEGER NOT NULL DEFAULT 1
+        CHECK (actif IN (0, 1)),
+
+    email_verified_at TEXT DEFAULT NULL,
+
+    pending_email TEXT DEFAULT NULL,
+
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (role_id) REFERENCES Role(id) ON UPDATE CASCADE ON DELETE RESTRICT
+
+    FOREIGN KEY (role_id)
+        REFERENCES Role(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
 );
 
--- 3. Types de clients (contexte papeterie)
+-- ============================================================
+-- 3. TYPES DE CLIENTS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS TypeClient (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2)
+
+    libelle TEXT NOT NULL UNIQUE
+        CHECK (length(trim(libelle)) >= 2)
 );
 
--- 4. Clients de la papeterie
+-- ============================================================
+-- 4. CLIENTS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS Client (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL CHECK (length(trim(nom)) >= 2),
+
+    nom TEXT NOT NULL
+        CHECK (length(trim(nom)) >= 2),
+
     prenom TEXT,
+
     email TEXT UNIQUE,
-    telephone TEXT CHECK (telephone IS NULL OR length(telephone) BETWEEN 8 AND 15),
+
+    telephone TEXT
+        CHECK (
+            telephone IS NULL
+            OR length(telephone) BETWEEN 8 AND 15
+        ),
+
     adresse TEXT,
+
     type_client_id INTEGER NOT NULL,
+
     deleted_at TEXT DEFAULT NULL,
+
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (type_client_id) REFERENCES TypeClient(id) ON UPDATE CASCADE ON DELETE RESTRICT
+
+    FOREIGN KEY (type_client_id)
+        REFERENCES TypeClient(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
 );
 
--- 5. Catégories de produits (fournitures scolaires, bureau, dessin, etc.)
+-- ============================================================
+-- 5. CATEGORIES DE PRODUITS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS CategorieProduit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    libelle TEXT NOT NULL UNIQUE CHECK (length(trim(libelle)) >= 2),
+
+    libelle TEXT NOT NULL UNIQUE
+        CHECK (length(trim(libelle)) >= 2),
+
     description TEXT
 );
 
--- 6. Produits / articles de papeterie
+-- ============================================================
+-- 6. PRODUITS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS Produit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+
     reference TEXT NOT NULL UNIQUE,
-    libelle TEXT NOT NULL CHECK (length(trim(libelle)) >= 2),
+
+    libelle TEXT NOT NULL
+        CHECK (length(trim(libelle)) >= 2),
+
     description TEXT,
-    prix_unitaire REAL NOT NULL CHECK (prix_unitaire >= 0),
-    stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+
+    prix_unitaire REAL NOT NULL
+        CHECK (prix_unitaire >= 0),
+
+    stock INTEGER NOT NULL DEFAULT 0
+        CHECK (stock >= 0),
+
     categorie_id INTEGER NOT NULL,
+
     deleted_at TEXT DEFAULT NULL,
+
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (categorie_id) REFERENCES CategorieProduit(id) ON UPDATE CASCADE ON DELETE RESTRICT
+
+    FOREIGN KEY (categorie_id)
+        REFERENCES CategorieProduit(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
 );
 
--- 7. Historique des tarifs produit
+-- ============================================================
+-- 7. HISTORIQUE DES PRIX
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS HistoriqueProduit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+
     produit_id INTEGER NOT NULL,
-    ancien_prix REAL NOT NULL CHECK (ancien_prix >= 0),
-    nouveau_prix REAL NOT NULL CHECK (nouveau_prix >= 0),
+
+    ancien_prix REAL NOT NULL
+        CHECK (ancien_prix >= 0),
+
+    nouveau_prix REAL NOT NULL
+        CHECK (nouveau_prix >= 0),
+
     date_changement TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     modifie_par_user_id INTEGER,
-    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY (modifie_par_user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
+
+    FOREIGN KEY (produit_id)
+        REFERENCES Produit(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (modifie_par_user_id)
+        REFERENCES Users(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
 );
 
--- 8. Commandes
+-- ============================================================
+-- 8. COMMANDES
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS Commande (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+
     numero_commande TEXT NOT NULL UNIQUE,
+
     client_id INTEGER NOT NULL,
+
     user_id INTEGER,
-    statut TEXT NOT NULL DEFAULT 'EN_COURS' CHECK (statut IN ('EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE')),
-    total_ttc REAL NOT NULL DEFAULT 0 CHECK (total_ttc >= 0),
+
+    statut TEXT NOT NULL DEFAULT 'EN_COURS'
+        CHECK (
+            statut IN (
+                'EN_COURS',
+                'VALIDEE',
+                'LIVREE',
+                'ANNULEE'
+            )
+        ),
+
+    total_ttc REAL NOT NULL DEFAULT 0
+        CHECK (total_ttc >= 0),
+
     date_commande TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     deleted_at TEXT DEFAULT NULL,
-    FOREIGN KEY (client_id) REFERENCES Client(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    FOREIGN KEY (user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
+
+    FOREIGN KEY (client_id)
+        REFERENCES Client(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    FOREIGN KEY (user_id)
+        REFERENCES Users(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
 );
 
--- 9. Lignes de commande
+-- ============================================================
+-- 9. LIGNES DE COMMANDES
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS LigneCommande (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+
     commande_id INTEGER NOT NULL,
+
     produit_id INTEGER NOT NULL,
-    quantite INTEGER NOT NULL CHECK (quantite > 0),
-    prix_unitaire REAL NOT NULL CHECK (prix_unitaire >= 0),
-    sous_total REAL NOT NULL CHECK (sous_total >= 0),
-    FOREIGN KEY (commande_id) REFERENCES Commande(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+
+    quantite INTEGER NOT NULL
+        CHECK (quantite > 0),
+
+    prix_unitaire REAL NOT NULL
+        CHECK (prix_unitaire >= 0),
+
+    sous_total REAL NOT NULL
+        CHECK (
+            sous_total >= 0
+            AND abs(sous_total - (quantite * prix_unitaire)) < 0.000001
+        ),
+
+    FOREIGN KEY (commande_id)
+        REFERENCES Commande(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (produit_id)
+        REFERENCES Produit(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
     UNIQUE (commande_id, produit_id)
 );
 
--- 10. Journal d'audit (niveau avancé)
+-- ============================================================
+-- 10. JETONS UTILISATEURS
+-- Réinitialisation du mot de passe et vérification email
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS user_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    user_id INTEGER NOT NULL,
+
+    token_hash TEXT NOT NULL UNIQUE,
+
+    type TEXT NOT NULL
+        CHECK (
+            type IN (
+                'reset_password',
+                'verify_email'
+            )
+        ),
+
+    expires_at TEXT NOT NULL,
+
+    used_at TEXT DEFAULT NULL,
+
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES Users(id)
+        ON DELETE CASCADE
+);
+
+-- ============================================================
+-- 11. JOURNAL DES ACTIONS (AUDIT LOG)
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS AuditLog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
+
+    user_id INTEGER DEFAULT NULL,
+
     action TEXT NOT NULL,
-    entite TEXT NOT NULL,
-    entite_id INTEGER,
-    details TEXT,
+
+    target_type TEXT DEFAULT NULL,
+
+    target_id TEXT DEFAULT NULL,
+
+    details TEXT DEFAULT NULL,
+
+    ip_address TEXT DEFAULT NULL,
+
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES Users(id) ON UPDATE CASCADE ON DELETE SET NULL
+
+    FOREIGN KEY (user_id)
+        REFERENCES Users(id)
+        ON DELETE SET NULL
 );
 
--- Table images_produit (1 produit peut avoir plusieurs images)
+-- ============================================================
+-- 12. HISTORIQUE DES STATUTS DE COMMANDES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS order_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    order_id INTEGER NOT NULL,
+
+    old_status TEXT NOT NULL
+        CHECK (
+            old_status IN (
+                'EN_COURS',
+                'VALIDEE',
+                'LIVREE',
+                'ANNULEE'
+            )
+        ),
+
+    new_status TEXT NOT NULL
+        CHECK (
+            new_status IN (
+                'EN_COURS',
+                'VALIDEE',
+                'LIVREE',
+                'ANNULEE'
+            )
+        ),
+
+    changed_by INTEGER NOT NULL,
+
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (order_id)
+        REFERENCES Commande(id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (changed_by)
+        REFERENCES Users(id)
+        ON DELETE RESTRICT
+);
+
+-- ============================================================
+-- 13. IMAGES DES PRODUITS
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS images_produit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+
     produit_id INTEGER NOT NULL,
+
     chemin_image TEXT NOT NULL,
-    est_principale INTEGER NOT NULL DEFAULT 0 CHECK (est_principale IN (0, 1)),
-    ordre INTEGER NOT NULL DEFAULT 1,
+
+    est_principale INTEGER NOT NULL DEFAULT 0
+        CHECK (est_principale IN (0, 1)),
+
+    ordre INTEGER NOT NULL DEFAULT 1
+        CHECK (ordre >= 1),
+
     alt_texte TEXT DEFAULT NULL,
+
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (produit_id) REFERENCES Produit(id) ON UPDATE CASCADE ON DELETE CASCADE
+
+    FOREIGN KEY (produit_id)
+        REFERENCES Produit(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_images_produit_pid ON images_produit(produit_id);
+-- ============================================================
+-- 14. INDEX
+-- ============================================================
 
--- Index utiles pour la recherche, le tri et les jointures
-CREATE INDEX IF NOT EXISTS idx_client_nom ON Client(nom);
-CREATE INDEX IF NOT EXISTS idx_client_type ON Client(type_client_id);
-CREATE INDEX IF NOT EXISTS idx_produit_categorie ON Produit(categorie_id);
-CREATE INDEX IF NOT EXISTS idx_commande_client ON Commande(client_id);
-CREATE INDEX IF NOT EXISTS idx_commande_date ON Commande(date_commande);
-CREATE INDEX IF NOT EXISTS idx_ligne_commande ON LigneCommande(commande_id);
+-- Utilisateurs
+CREATE INDEX IF NOT EXISTS idx_users_role
+ON Users(role_id);
+
+CREATE INDEX IF NOT EXISTS idx_users_actif
+ON Users(actif);
+
+-- Clients
+CREATE INDEX IF NOT EXISTS idx_client_nom
+ON Client(nom);
+
+CREATE INDEX IF NOT EXISTS idx_client_type
+ON Client(type_client_id);
+
+-- Produits
+CREATE INDEX IF NOT EXISTS idx_produit_categorie
+ON Produit(categorie_id);
+
+CREATE INDEX IF NOT EXISTS idx_produit_libelle
+ON Produit(libelle);
+
+-- Commandes
+CREATE INDEX IF NOT EXISTS idx_commande_client
+ON Commande(client_id);
+
+CREATE INDEX IF NOT EXISTS idx_commande_user
+ON Commande(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_commande_date
+ON Commande(date_commande);
+
+CREATE INDEX IF NOT EXISTS idx_commande_statut
+ON Commande(statut);
+
+-- Lignes de commandes
+CREATE INDEX IF NOT EXISTS idx_ligne_commande
+ON LigneCommande(commande_id);
+
+CREATE INDEX IF NOT EXISTS idx_ligne_produit
+ON LigneCommande(produit_id);
+
+-- Jetons
+CREATE INDEX IF NOT EXISTS idx_user_tokens_lookup
+ON user_tokens(token_hash, type, used_at, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_user_tokens_rate_limit
+ON user_tokens(user_id, type, created_at);
+
+-- Audit
+CREATE INDEX IF NOT EXISTS idx_audit_log_filters
+ON AuditLog(action, user_id, created_at);
+
+-- Historique commandes
+CREATE INDEX IF NOT EXISTS idx_order_status_history_order
+ON order_status_history(order_id, created_at);
+
+-- Images
+CREATE INDEX IF NOT EXISTS idx_images_produit_pid
+ON images_produit(produit_id);
+
+-- Une seule image principale par produit
+CREATE UNIQUE INDEX IF NOT EXISTS idx_image_principale_unique
+ON images_produit(produit_id)
+WHERE est_principale = 1;
+
+-- Historique des prix
+CREATE INDEX IF NOT EXISTS idx_historique_produit
+ON HistoriqueProduit(produit_id, date_changement);
+
+-- ============================================================
+-- FIN DU SCHEMA
+-- ============================================================```
 
 ==================================================
 FICHIER : ./database/seed.sql
 ==================================================
+
+-- ============================================================
+-- DONNEES DE DEMONSTRATION : PAPETERIE
+-- SGBD : SQLite
+-- Fichier : seed.sql
+-- Necessite schema.sql
+-- ============================================================
+
 PRAGMA foreign_keys = ON;
+
+BEGIN TRANSACTION;
+
+-- ============================================================
+-- 1. ROLES
+-- ============================================================
 
 INSERT OR IGNORE INTO Role (id, libelle) VALUES
     (1, 'Visiteur'),
@@ -5311,11 +7164,80 @@ INSERT OR IGNORE INTO Role (id, libelle) VALUES
     (3, 'Gestionnaire'),
     (4, 'Administrateur');
 
--- Mot de passe exemple haché (à générer avec password_hash() en PHP) --password
-INSERT OR IGNORE INTO Users (nom, prenom, email, password_hash, telephone, role_id) VALUES
-    ('Rakoto', 'Aina', 'admin@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0341234567', 4),
-    ('Rabe', 'Soa', 'gestionnaire@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0331234567', 3),
-    ('Andria', 'Tiana', 'employe@papeterie.mg', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '0321234567', 2);
+
+-- ============================================================
+-- 2. UTILISATEURS
+-- Mot de passe de démonstration : à remplacer en production.
+-- Les hash doivent être générés avec password_hash() en PHP.
+-- ============================================================
+
+INSERT OR IGNORE INTO Users
+(nom, prenom, email, password_hash, telephone, role_id, actif, email_verified_at)
+VALUES
+(
+    'Rakoto',
+    'Aina',
+    'admin@papeterie.mg',
+    '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+    '0341234567',
+    4,
+    1,
+    '2026-12-01 09:00:00'
+),
+(
+    'Rabe',
+    'Soa',
+    'gestionnaire@papeterie.mg',
+    '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+    '0331234567',
+    3,
+    1,
+    '2026-12-01 09:00:00'
+),
+(
+    'Andria',
+    'Tiana',
+    'employe@papeterie.mg',
+    '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi',
+    '0321234567',
+    2,
+    1,
+    '2026-12-01 09:00:00'
+);
+
+-- Utilisateur de démonstration non vérifié
+
+INSERT OR IGNORE INTO Users
+(
+    id,
+    nom,
+    prenom,
+    email,
+    password_hash,
+    telephone,
+    role_id,
+    actif,
+    email_verified_at,
+    pending_email
+)
+VALUES
+(
+    99,
+    'Utilisateur',
+    'Test',
+    'nonverifie@example.com',
+    '$2y$10$exempleHashNonUtiliseEnProd1234567890123456789012345',
+    '0340000000',
+    2,
+    1,
+    NULL,
+    NULL
+);
+
+
+-- ============================================================
+-- 3. TYPES DE CLIENTS
+-- ============================================================
 
 INSERT OR IGNORE INTO TypeClient (id, libelle) VALUES
     (1, 'Élèves'),
@@ -5323,40 +7245,270 @@ INSERT OR IGNORE INTO TypeClient (id, libelle) VALUES
     (3, 'Entreprises'),
     (4, 'Particuliers');
 
-INSERT OR IGNORE INTO Client (nom, prenom, email, telephone, adresse, type_client_id) VALUES
-    ('Randria', 'Hery', 'hery.randria@mail.mg', '0340011223', 'Analakely, Antananarivo', 2),
-    ('Cabinet Horizon', NULL, 'contact@horizon.mg', '0202244556', 'Behoririka, Antananarivo', 3),
-    ('Rasoa', 'Mialy', 'mialy.rasoa@mail.mg', '0381122334', 'Ambohijatovo, Antananarivo', 1);
 
-INSERT OR IGNORE INTO CategorieProduit (id, libelle, description) VALUES
-    (1, 'Fournitures scolaires', 'Cahiers, stylos, crayons, règles, gommes'),
-    (2, 'Papier & impression', 'Ramettes A4/A3, chemises, registres'),
-    (3, 'Dessin & beaux-arts', 'Carnets de croquis, feutres, peinture');
+-- ============================================================
+-- 4. CLIENTS
+-- ============================================================
 
-INSERT OR IGNORE INTO Produit (reference, libelle, description, prix_unitaire, stock, categorie_id) VALUES
-    ('PAP-001', 'Cahier 200 pages grands carreaux', 'Couverture cartonnée résistante', 4500, 120, 1),
-    ('PAP-002', 'Ramette papier A4 80g (500 feuilles)', 'Papier blanc multi-usage', 28000, 65, 2),
-    ('PAP-003', 'Stylo bille bleu pointe moyenne', 'Encre fluide séchage rapide', 1200, 300, 1),
-    ('PAP-004', 'Carnet de dessin A4 120g', '70 feuilles grain fin', 15000, 40, 3);
+INSERT OR IGNORE INTO Client
+(nom, prenom, email, telephone, adresse, type_client_id)
+VALUES
+(
+    'Randria',
+    'Hery',
+    'hery.randria@mail.mg',
+    '0340011223',
+    'Analakely, Antananarivo',
+    2
+),
+(
+    'Cabinet Horizon',
+    NULL,
+    'contact@horizon.mg',
+    '0202244556',
+    'Behoririka, Antananarivo',
+    3
+),
+(
+    'Rasoa',
+    'Mialy',
+    'mialy.rasoa@mail.mg',
+    '0381122334',
+    'Ambohijatovo, Antananarivo',
+    1
+);
 
 
-INSERT OR IGNORE INTO images_produit (id, produit_id, chemin_image, est_principale, ordre, alt_texte) VALUES
-    (1, 1, '/uploads/produits/defaults/cahier-1.svg', 1, 1, 'Cahier 200 pages vue face'),
-    (2, 1, '/uploads/produits/defaults/cahier-2.svg', 0, 2, 'Cahier 200 pages grands carreaux intérieur'),
-    (3, 2, '/uploads/produits/defaults/ramette-a4.svg', 1, 1, 'Ramette papier A4 80g'),
-    (4, 3, '/uploads/produits/defaults/stylo-bleu.svg', 1, 1, 'Stylo bille bleu pointe moyenne'),
-    (5, 4, '/uploads/produits/defaults/carnet-dessin.svg', 1, 1, 'Carnet de dessin A4 120g');
+-- ============================================================
+-- 5. CATEGORIES DE PRODUITS
+-- ============================================================
 
-    
+INSERT OR IGNORE INTO CategorieProduit
+(id, libelle, description)
+VALUES
+(
+    1,
+    'Fournitures scolaires',
+    'Cahiers, stylos, crayons, règles, gommes'
+),
+(
+    2,
+    'Papier & impression',
+    'Ramettes A4/A3, chemises, registres'
+),
+(
+    3,
+    'Dessin & beaux-arts',
+    'Carnets de croquis, feutres, peinture'
+);
 
-INSERT OR IGNORE INTO Commande (numero_commande, client_id, user_id, statut, total_ttc) VALUES
-    ('CMD-2026-0001', 1, 3, 'VALIDEE', 13500),
-    ('CMD-2026-0002', 2, 2, 'LIVREE', 140000);
 
-INSERT OR IGNORE INTO LigneCommande (commande_id, produit_id, quantite, prix_unitaire, sous_total) VALUES
-    (1, 1, 2, 4500, 9000),
-    (1, 3, 3, 1500, 4500),
-    (2, 2, 5, 28000, 140000);
+-- ============================================================
+-- 6. PRODUITS
+-- ============================================================
+
+INSERT OR IGNORE INTO Produit
+(reference, libelle, description, prix_unitaire, stock, categorie_id)
+VALUES
+(
+    'PAP-001',
+    'Cahier 200 pages grands carreaux',
+    'Couverture cartonnée résistante',
+    4500,
+    120,
+    1
+),
+(
+    'PAP-002',
+    'Ramette papier A4 80g (500 feuilles)',
+    'Papier blanc multi-usage',
+    28000,
+    65,
+    2
+),
+(
+    'PAP-003',
+    'Stylo bille bleu pointe moyenne',
+    'Encre fluide séchage rapide',
+    1200,
+    300,
+    1
+),
+(
+    'PAP-004',
+    'Carnet de dessin A4 120g',
+    '70 feuilles grain fin',
+    15000,
+    40,
+    3
+);
+
+
+-- ============================================================
+-- 7. IMAGES DES PRODUITS
+-- ============================================================
+
+INSERT OR IGNORE INTO images_produit
+(id, produit_id, chemin_image, est_principale, ordre, alt_texte)
+VALUES
+(
+    1,
+    1,
+    '/uploads/produits/defaults/cahier-1.svg',
+    1,
+    1,
+    'Cahier 200 pages vue face'
+),
+(
+    2,
+    1,
+    '/uploads/produits/defaults/cahier-2.svg',
+    0,
+    2,
+    'Cahier 200 pages grands carreaux intérieur'
+),
+(
+    3,
+    2,
+    '/uploads/produits/defaults/ramette-a4.svg',
+    1,
+    1,
+    'Ramette papier A4 80g'
+),
+(
+    4,
+    3,
+    '/uploads/produits/defaults/stylo-bleu.svg',
+    1,
+    1,
+    'Stylo bille bleu pointe moyenne'
+),
+(
+    5,
+    4,
+    '/uploads/produits/defaults/carnet-dessin.svg',
+    1,
+    1,
+    'Carnet de dessin A4 120g'
+);
+
+
+-- ============================================================
+-- 8. COMMANDES
+-- ============================================================
+
+INSERT OR IGNORE INTO Commande
+(numero_commande, client_id, user_id, statut, total_ttc)
+VALUES
+(
+    'CMD-2026-0001',
+    1,
+    3,
+    'VALIDEE',
+    13500
+),
+(
+    'CMD-2026-0002',
+    2,
+    2,
+    'LIVREE',
+    140000
+);
+
+
+-- ============================================================
+-- 9. LIGNES DE COMMANDES
+-- ============================================================
+
+INSERT OR IGNORE INTO LigneCommande
+(commande_id, produit_id, quantite, prix_unitaire, sous_total)
+VALUES
+(
+    1,
+    1,
+    2,
+    4500,
+    9000
+),
+(
+    1,
+    3,
+    3,
+    1500,
+    4500
+),
+(
+    2,
+    2,
+    5,
+    28000,
+    140000
+);
+
+
+-- ============================================================
+-- 10. JOURNAL DES ACTIONS
+-- ============================================================
+
+INSERT OR IGNORE INTO AuditLog
+(id, user_id, action, target_type, target_id, details, ip_address, created_at)
+VALUES
+(
+    1,
+    NULL,
+    'LOGIN_FAILED',
+    'user',
+    'nonverifie@example.com',
+    '{"reason":"invalid_password"}',
+    '127.0.0.1',
+    '2026-12-10 14:10:00'
+),
+(
+    2,
+    1,
+    'ROLE_CHANGE',
+    'user',
+    '2',
+    '{"from":"user","to":"manager"}',
+    '127.0.0.1',
+    '2026-12-10 15:00:00'
+),
+(
+    3,
+    1,
+    'SOFT_DELETE',
+    'product',
+    '12',
+    '{"entity":"product"}',
+    '127.0.0.1',
+    '2026-12-11 08:30:00'
+);
+
+
+-- ============================================================
+-- 11. HISTORIQUE DES STATUTS DES COMMANDES
+-- ============================================================
+
+INSERT OR IGNORE INTO order_status_history
+(id, order_id, old_status, new_status, changed_by, created_at)
+VALUES
+(
+    1,
+    1,
+    'EN_COURS',
+    'VALIDEE',
+    1,
+    '2026-12-11 09:15:00'
+);
+
+
+-- ============================================================
+-- FIN DES DONNEES DE DEMONSTRATION
+-- ============================================================
+
+COMMIT;
+
+-- rm -rf papeterie.sqlite && sqlite3 papeterie.sqlite ".read schema.sql" ".read seed.sql"
 
 ==================================================
 FICHIER : ./documentation/Avancement_binome_niveau3_partie1.md
@@ -6944,7 +9096,7 @@ a { text-decoration: none; color: inherit; }
 FICHIER : ./public/.htaccess
 ==================================================
 RewriteEngine On
-RewriteBase /flight-mvc-validation-skeleton/public/
+RewriteBase /public/
 
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
@@ -7458,6 +9610,70 @@ localhost	FALSE	/	FALSE	0	PHPSESSID	qb9a0l3447jn7u5m425vclkrk9
 
 
 ==================================================
+FICHIER : ./tests/security_part1_test.php
+==================================================
+<?php
+
+require_once __DIR__ . '/../app/models/UserModel.php';
+require_once __DIR__ . '/../app/models/TokenModel.php';
+require_once __DIR__ . '/../app/models/AuditLogModel.php';
+require_once __DIR__ . '/../app/models/OrderStatusHistoryModel.php';
+require_once __DIR__ . '/../app/services/AuditService.php';
+require_once __DIR__ . '/../app/services/OrderWorkflowService.php';
+require_once __DIR__ . '/../app/repositories/CommandeRepository.php';
+
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->exec('PRAGMA foreign_keys = ON;');
+$pdo->exec(file_get_contents(__DIR__ . '/../database/schema.sql'));
+$pdo->exec(file_get_contents(__DIR__ . '/../database/seed.sql'));
+
+$tokenModel = new TokenModel($pdo);
+$auditModel = new AuditLogModel($pdo);
+$auditService = new AuditService($auditModel);
+$workflow = new OrderWorkflowService();
+$cmdRepo = new CommandeRepository($pdo);
+
+// 1. Jeton expiré refusé
+$expiredRaw = bin2hex(random_bytes(16));
+$tokenModel->createToken(1, hash('sha256', $expiredRaw), 'reset_password', '2020-01-01 00:00:00');
+assert($tokenModel->findValidToken(hash('sha256', $expiredRaw), 'reset_password') === null, 'Jeton expiré doit être refusé');
+
+// 2. Jeton à usage unique : refusé après emploi
+$validRaw = bin2hex(random_bytes(16));
+$tokenModel->createToken(1, hash('sha256', $validRaw), 'reset_password', '2099-01-01 00:00:00');
+$row = $tokenModel->findValidToken(hash('sha256', $validRaw), 'reset_password');
+assert($row !== null, 'Jeton valide attendu');
+$tokenModel->markAsUsed((int) $row['id']);
+assert($tokenModel->findValidToken(hash('sha256', $validRaw), 'reset_password') === null, 'Jeton déjà utilisé doit être refusé');
+
+// 3. Absence de données sensibles dans AuditLog
+$auditService->log('LOGIN_FAILED', 1, 'user', '1', [
+    'password' => 'Secret123!',
+    'token' => 'tok_secret',
+    'reason' => 'bad_password',
+]);
+$logs = $auditModel->getPaginated(['action' => 'LOGIN_FAILED'], 10, 0);
+assert(!str_contains((string) $logs[0]['details'], 'Secret123!'), 'Mot de passe interdit dans AuditLog');
+assert(!str_contains((string) $logs[0]['details'], 'tok_secret'), 'Jeton interdit dans AuditLog');
+
+// 4. Transition de statut non autorisée refusée pour Utilisateur
+$rejected = false;
+try {
+    $workflow->assertTransitionAllowed('VALIDEE', 'LIVREE', 'Utilisateur');
+} catch (RuntimeException $e) {
+    $rejected = ($e->getCode() === 403);
+}
+assert($rejected, 'Transition VALIDEE -> LIVREE pour Utilisateur doit renvoyer 403');
+
+// 5. Transition autorisée + historique enregistré
+$cmdRepo->changeStatus(1, 'LIVREE', 2, 'Gestionnaire');
+$history = (new OrderStatusHistoryModel($pdo))->getHistoryByOrderId(1);
+assert(count($history) === 2 && end($history)['new_status'] === 'LIVREE', 'Historique statut attendu');
+
+echo "OK - Tous les tests Niveau 3 Partie 1 sont validés.\n";
+
+==================================================
 FICHIER : ./test/test.sh
 ==================================================
 # 1. Connexion avec employe@papeterie.mg (user_id = 3, mot de passe = password)
@@ -7484,6 +9700,68 @@ curl -i -b cookies_emp.txt -X POST http://localhost:8000/commandes/1/lignes/1 -d
 # Vérification SQLite après Test 3
 sqlite3 ../database/papeterie.sqlite "SELECT id, commande_id, produit_id, quantite, sous_total FROM LigneCommande WHERE commande_id = 1;"
 sqlite3 ../database/papeterie.sqlite "SELECT id, numero_commande, total_ttc FROM Commande WHERE id = 1;"
+
+==================================================
+FICHIER : ./To do/to_do_avancement_3_partie_1.md
+==================================================
+# 📋 To-Do List : Avancement 3 - Partie 1 (Travail en Parallèle)
+
+**Objectif :** Répartir efficacement les tâches de la Partie 1 de l'Avancement 3 entre deux développeurs (**Dev A** et **Dev B**) afin d'avancer en parallèle sans bloquer le flux de travail ni créer de conflits de fusion (merge conflicts).
+
+---
+
+## 🤝 Phase 0 : Synchronisation Initiale (15-30 min - Ensemble)
+
+Avant de coder séparément, validez ces points ensemble :
+
+- [ ] **Git & Branches :** Créer une branche dédiée pour chacun à partir de `develop` (ex: `feature/av3-p1-devA` et `feature/av3-p1-devB`).
+- [ ] **Contrat d'interface / Modèles de données :** Définir ensemble la structure des données (JSON, schémas BDD, props ou signatures de fonctions) pour que les deux parties s'emboîtent parfaitement.
+- [ ] **Fichiers partagés :** Identifier les fichiers communs (ex: routes, configuration) pour éviter de les modifier simultanément.
+
+---
+
+## 👨‍💻 Développeur A (Focus : Logique Métier / Backend / Données)
+
+*Responsable du traitement des données, de l'API ou des services principaux.*
+
+1.  **Architecture & Setup :** Initialiser les fichiers de service/contrôleur nécessaires pour cette partie.
+1.  **Gestion des données :** Implémenter les modèles, requêtes ou fonctions de manipulation des données.
+1.  **Logique principale (Partie 1) :** Développer les règles métier et le traitement central.
+1.  **Gestion des erreurs & Validation :** Ajouter les vérifications d'entrées et le renvoi de codes d'erreur clairs.
+1.  **Tests unitaires / Mock :** Tester les endpoints ou fonctions indépendamment (ex: Postman, Jest, Pytest) et fournir un exemple de réponse (mock) au Dev B.
+
+---
+
+## 👩‍💻 Développeur B (Focus : Interface / Frontend / Intégration)
+
+*Responsable de l'affichage, de l'expérience utilisateur et de la liaison avec les services.*
+
+- [ ] **Structure UI / Composants :** Créer l'arborescence des vues, pages ou composants nécessaires à la Partie 1.
+- [ ] **Intégration Visuelle :** Appliquer le style (CSS/Tailwind) et s'assurer que l'interface est responsive.
+- [ ] **Gestion d'état & Formulaires :** Mettre en place la récupération des saisies utilisateur et la validation côté client.
+- [ ] **Connexion aux données (Mock -> Réel) :** Brancher l'interface avec des données simulées (mocks) en attendant l'API du Dev A, puis basculer sur les vraies données.
+- [ ] **Gestion des états UI :** Prévoir les écrans de chargement (loaders), les états vides et l'affichage des messages d'erreur.
+
+---
+
+## 🔄 Phase Finale : Intégration & Revue (Ensemble)
+
+Une fois les tâches individuelles terminées :
+
+- [ ] **Pull Requests (PR) :** Ouvrir les PR respectives et faire une revue de code croisée (Dev A relit Dev B, et vice-versa).
+- [ ] **Résolution des conflits :** Fusionner les deux branches dans `develop` (ou branche d'intégration `feature/avancement-3`).
+- [ ] **Tests de bout en bout (E2E) :** Vérifier ensemble que le parcours complet de la Partie 1 fonctionne sans bug.
+- [ ] **Mise à jour du suivi :** Cocher les éléments terminés et préparer le découpage de la **Partie 2**.
+
+---
+
+### 💡 Notes / Blocages éventuels
+
+*Notez ici les dépendances critiques ou les points à clarifier rapidement :*
+
+- *Note 1 : ...*
+- *Note 2 : ...*
+
 
 ==================================================
 FICHIER : ./To do/To do.md

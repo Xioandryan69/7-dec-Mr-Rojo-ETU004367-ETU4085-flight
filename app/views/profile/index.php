@@ -16,24 +16,28 @@
 <?php endif; ?>
 
 <section class="kibo-card">
-  <h2>Informations personnelles</h2>
-  <form method="post" action="/profile" data-disable-on-submit>
-    <div class="form-group">
-      <label for="nom">Nom</label>
-      <input id="nom" name="nom" class="form-control-kibo" value="<?= e($values['nom'] ?? '') ?>" required minlength="2">
-      <?php if (!empty($errors['nom'])): ?><small role="alert"><?= e($errors['nom']) ?></small><?php endif; ?>
+  <h2>Vérification et changement d'adresse e-mail</h2>
+  <?php $sessUser = AuthService::currentUser(); ?>
+  <p style="margin-bottom:0.75rem;">
+    Statut actuel :
+    <?php if (!empty($sessUser['email_verified_at'])): ?>
+      <strong style="color:var(--kibo-success);">✔ Adresse vérifiée</strong> (<?= e($sessUser['email_verified_at']) ?>)
+    <?php else: ?>
+      <strong style="color:var(--kibo-primary);">✖ Adresse non vérifiée</strong> — <a href="/verify-email/notice" style="text-decoration:underline;">Vérifier maintenant</a>
+    <?php endif; ?>
+  </p>
+  <?php if (!empty($sessUser['pending_email'])): ?>
+    <p style="background:#fef3c7; color:#92400e; padding:0.6rem 0.85rem; border-radius:6px; font-size:0.88rem; margin-bottom:0.85rem;">
+      Nouvelle adresse en attente de confirmation : <strong><?= e($sessUser['pending_email']) ?></strong>. Votre adresse actuelle reste active jusqu'au clic sur le lien reçu.
+    </p>
+  <?php endif; ?>
+
+  <form method="post" action="/profile/email" data-disable-on-submit style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:end;">
+    <div style="flex:1; min-width:220px;">
+      <label for="new_email" style="display:block; font-weight:700; font-size:0.85rem; margin-bottom:0.25rem;">Nouvelle adresse e-mail</label>
+      <input id="new_email" name="email" type="email" class="form-control-kibo" required placeholder="nouvelle.adresse@papeterie.mg">
     </div>
-    <div class="form-group">
-      <label for="prenom">Prénom</label>
-      <input id="prenom" name="prenom" class="form-control-kibo" value="<?= e($values['prenom'] ?? '') ?>" required minlength="2">
-      <?php if (!empty($errors['prenom'])): ?><small role="alert"><?= e($errors['prenom']) ?></small><?php endif; ?>
-    </div>
-    <div class="form-group">
-      <label for="email">Adresse e-mail</label>
-      <input id="email" name="email" type="email" class="form-control-kibo" value="<?= e($values['email'] ?? '') ?>" required>
-      <?php if (!empty($errors['email'])): ?><small role="alert"><?= e($errors['email']) ?></small><?php endif; ?>
-    </div>
-    <button type="submit" class="btn-kibo btn-kibo-primary">Enregistrer le profil</button>
+    <button type="submit" class="btn-kibo btn-kibo-outline">Demander le changement d'e-mail</button>
   </form>
 </section>
 

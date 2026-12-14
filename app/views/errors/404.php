@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>404 — Page introuvable</title>
-  <link rel="stylesheet" href="/flight-mvc-validation-skeleton/public/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/public/css/bootstrap.min.css">
 </head>
 <body class="bg-light">
 <div class="container py-5 text-center">

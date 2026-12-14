@@ -2,20 +2,49 @@
 class CommandeRepository
 {
     private PDO $pdo;
+    private OrderStatusHistoryModel $statusHistory;
 
     public function __construct(PDO $pdo)
     {
         $this->pdo = $pdo;
+        $this->statusHistory = new OrderStatusHistoryModel($pdo);
     }
 
     public function createMultipleOrder(int $clientId, ?int $userId, array $items): array
     {
+        if ($clientId <= 0) {
+            throw new InvalidArgumentException('Veuillez sélectionner un client valide.');
+        }
         if (empty($items)) {
-            throw new RuntimeException("Le panier est vide.");
+            throw new InvalidArgumentException('La commande doit contenir au moins une ligne valide.');
+        }
+
+        $normalizedItems = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || !isset($item['produit_id'], $item['quantite'])
+                || filter_var($item['produit_id'], FILTER_VALIDATE_INT) === false
+                || filter_var($item['quantite'], FILTER_VALIDATE_INT) === false
+                || (int) $item['produit_id'] <= 0 || (int) $item['quantite'] <= 0) {
+                throw new InvalidArgumentException('Chaque ligne doit contenir un produit et une quantité entière positive.');
+            }
+            $productId = (int) $item['produit_id'];
+            $normalizedItems[$productId] = ($normalizedItems[$productId] ?? 0) + (int) $item['quantite'];
+            if ($normalizedItems[$productId] > 2147483647) {
+                throw new InvalidArgumentException('La quantité demandée est trop élevée.');
+            }
+        }
+        if ($normalizedItems === []) {
+            throw new InvalidArgumentException('La commande doit contenir au moins une ligne valide.');
         }
 
         $this->pdo->beginTransaction();
         try {
+            $clientStmt = $this->pdo->prepare('SELECT 1 FROM Client WHERE id = :id AND deleted_at IS NULL');
+            $clientStmt->execute([':id' => $clientId]);
+            if (!$clientStmt->fetchColumn()) {
+                throw new RuntimeException('Client introuvable ou archivé.');
+            }
+
             $numero = 'CMD-' . date('Y') . '-' . str_pad((string) random_int(1, 99999), 5, '0', STR_PAD_LEFT);
             $stmtCmd = $this->pdo->prepare("
                 INSERT INTO Commande (numero_commande, client_id, user_id, statut, total_ttc)
@@ -36,11 +65,7 @@ class CommandeRepository
             ");
             $stmtStock = $this->pdo->prepare("UPDATE Produit SET stock = stock - :qte WHERE id = :pid");
 
-            foreach ($items as $item) {
-                $pid = (int) $item['produit_id'];
-                $qte = (int) $item['quantite'];
-                if ($qte <= 0)
-                    continue;
+            foreach ($normalizedItems as $pid => $qte) {
 
                 $stmtProd->execute([':id' => $pid]);
                 $prod = $stmtProd->fetch();
@@ -72,7 +97,9 @@ class CommandeRepository
             $this->pdo->commit();
             return ['commande_id' => $commandeId, 'numero' => $numero, 'total_ttc' => $totalTtc];
         } catch (Throwable $e) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $e;
         }
     }
@@ -157,8 +184,8 @@ class CommandeRepository
         foreach ($params as $k => $v) {
             $stmt->bindValue($k, $v);
         }
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+        $stmt->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
     }
@@ -213,16 +240,10 @@ class CommandeRepository
         ];
     }
 
-    public function changeStatus(int $id, string $newStatus): void
+    public function changeStatus(int $id, string $newStatus, ?int $changedByUserId = null, ?string $userRole = null): void
     {
-        $allowedTransitions = [
-            'EN_COURS' => ['VALIDEE', 'ANNULEE'],
-            'VALIDEE' => ['LIVREE', 'ANNULEE'],
-            'LIVREE' => [],
-            'ANNULEE' => [],
-        ];
-
-        if (!in_array($newStatus, ['VALIDEE', 'LIVREE', 'ANNULEE'], true)) {
+        $validStatuses = ['EN_COURS', 'VALIDEE', 'LIVREE', 'ANNULEE'];
+        if (!in_array($newStatus, $validStatuses, true)) {
             throw new InvalidArgumentException('Statut de commande invalide.');
         }
 
@@ -239,8 +260,19 @@ class CommandeRepository
             if ($currentStatus === false) {
                 throw new RuntimeException('Commande introuvable.');
             }
-            if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
-                throw new RuntimeException('Cette transition de statut n’est pas autorisée.');
+
+            if ($userRole !== null) {
+                (new OrderWorkflowService())->assertTransitionAllowed((string) $currentStatus, $newStatus, $userRole);
+            } else {
+                $allowedTransitions = [
+                    'EN_COURS' => ['VALIDEE', 'ANNULEE'],
+                    'VALIDEE' => ['LIVREE', 'ANNULEE'],
+                    'LIVREE' => [],
+                    'ANNULEE' => [],
+                ];
+                if (!in_array($newStatus, $allowedTransitions[$currentStatus] ?? [], true)) {
+                    throw new DomainException('Cette transition de statut n’est pas autorisée.');
+                }
             }
 
             if ($currentStatus === 'EN_COURS' && $newStatus === 'VALIDEE') {
@@ -300,6 +332,16 @@ class CommandeRepository
                 WHERE id = :id AND deleted_at IS NULL
             ");
             $update->execute([':statut' => $newStatus, ':id' => $id]);
+
+            if ($changedByUserId !== null && $changedByUserId > 0) {
+                $this->statusHistory->insert(
+                    $id,
+                    (string) $currentStatus,
+                    $newStatus,
+                    $changedByUserId
+                );
+            }
+
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {

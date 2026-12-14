@@ -158,6 +158,6 @@ require __DIR__ . '/../layout/header.php';
   </div>
 </div>
 
-<script src="/flight-mvc-validation-skeleton/public/js/validation-ajax.js" defer></script>
+<script src="/public/js/validation-ajax.js" defer></script>
 
 <?php require __DIR__ . '/../layout/footer.php'; ?>
