@@ -86,6 +86,19 @@ Tous les comptes semés utilisent le mot de passe `password`.
 Pour créer un visiteur, utiliser la page `/register`. L'inscription crée un
 compte avec le rôle utilisateur.
 
+## Envoi des e-mails en développement
+
+L'application n'envoie pas de courriels par SMTP en mode local. Le service
+`MailerService` écrit les liens de réinitialisation du mot de passe et de
+vérification d'adresse dans `storage/logs/mails.log`. Après avoir déclenché
+l'action correspondante dans l'application, consulter ce fichier localement
+pour récupérer le lien et poursuivre le parcours dans le navigateur.
+
+Ces liens contiennent des jetons temporaires utilisables une seule fois.
+Ne partagez pas et ne publiez pas le journal; il est ignoré par Git via
+`storage/logs/*.log`. Pour un déploiement, remplacer l'envoi simulé par un
+transport e-mail adapté et ne pas journaliser les liens contenant les jetons.
+
 ## Structure utile
 
 ```text
