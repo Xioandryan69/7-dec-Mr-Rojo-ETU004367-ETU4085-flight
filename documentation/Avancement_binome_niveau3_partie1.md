@@ -152,12 +152,12 @@ La consultation du catalogue et du profil reste possible, mais la création et l
 
 ## Étape 6 : Jalon de la partie 1
 
-- [ ] Dépôt Git propre, avec un historique de commits lisible
-- [ ] `README` à jour (installation, lancement, comptes de démonstration, méthode d'envoi des e-mails)
+- [x] Dépôt Git propre, avec un historique de commits lisible
+- [x] `README` à jour (installation, lancement, comptes de démonstration, méthode d'envoi des e-mails)
 - [x] `schema.sql` et `seed.sql` à jour
-- [ ] Les trois fonctions (mot de passe oublié, vérification de l'e-mail, journal) présentables en démonstration
+- [x] Les trois fonctions (mot de passe oublié, vérification de l'e-mail, journal) présentables en démonstration
 
-**Adresse du dernier commit :** [99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight/commit/99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0) — commit existant; les modifications du présent rapport restent à committer. Le `README` ne documente pas encore le mode d'envoi simulé (`storage/logs/mails.log`).
+**Adresse du dernier commit applicatif avant cette mise à jour documentaire :** [99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0](https://github.com/Xioandryan69/7-dec-Mr-Rojo-ETU004367-ETU4085-flight/commit/99e9f6e26e1c4e6dca0e2c5c30e50ceb3f2587f0). La démonstration a été exécutée sur une copie temporaire isolée : réinitialisation et rejet du jeton réutilisé, inscription puis vérification de l'adresse, connexion administrateur et affichage du journal. `schema.sql` et `seed.sql` ont aussi été chargés en SQLite mémoire (`PRAGMA integrity_check` : `ok`). Le commit documentaire de clôture sera distinct.
 
 ---
 
@@ -182,7 +182,7 @@ Une ligne par séance de travail.
 
 | Date | Durée | Réalisé | Reste à faire | Blocages |
 | ---- | ------ | --------- | -------------- | -------- |
-| 14/12/2026 | Non chronométrée | Finalisation de l'interface Dev B et de ce rapport; contrôle des tests déjà exécutés et de l'état Git. | Démonstration E2E à deux, revue croisée, tests dédiés (adresse inconnue, limitation, 403), complétion de l'audit produits/rôles et documentation e-mail dans le README. | Pas de blocage technique identifié; validations en binôme encore nécessaires. |
+| 14/12/2026 | Non chronométrée | README complété sur l'envoi simulé; parcours de réinitialisation, vérification d'e-mail et journal administrateur vérifiés sur une copie locale isolée; chargement schéma/seed validé en mémoire. | Démonstration et revue croisée avec Dev A; tests dédiés (adresse inconnue, limitation, 403); journalisation des suppressions de produits et changements de rôle. | Aucun blocage technique; revue et validation en binôme restantes. |
 
 ---
 
@@ -199,7 +199,7 @@ Une ligne par séance de travail.
 
 **Points réussis :** Les liens de réinitialisation et de vérification expirent et sont stockés sous forme hachée; les commandes sont protégées par des contrôles de statut et leur historique est conservé. Les vues de la partie 1 sont intégrées aux parcours de l'application. Le test ciblé de sécurité et les vérifications locales indiquées ci-dessus passent.
 
-**Difficultés principales :** L'e-mail est simulé en local; la documentation README doit le préciser. La couverture automatisée n'inclut pas encore les demandes inconnues, la limite de requêtes ni le refus HTTP 403. La journalisation des suppressions de produits et des changements de rôle reste à implémenter; les tests navigateur et la revue à deux ne sont pas encore réalisés.
+**Difficultés principales :** L'e-mail est simulé en local et nécessite l'ouverture manuelle du journal protégé. La couverture automatisée n'inclut pas encore les demandes inconnues, la limite de requêtes ni le refus HTTP 403. La journalisation des suppressions de produits et des changements de rôle reste à implémenter; les tests navigateur avec le binôme et la revue croisée ne sont pas encore réalisés.
 
 **Notion de sécurité mieux comprise après cette partie, expliquée avec les mots du binôme :** Proposition à valider ensemble : un jeton temporaire et à usage unique limite les conséquences d'un lien intercepté; conserver uniquement son empreinte évite d'exposer directement le secret si la base est divulguée.
 
