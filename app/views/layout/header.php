@@ -87,7 +87,7 @@ $baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
         <ul class="sidebar-menu">
           <li><a href="<?= $baseUrl ?>/" class="<?= $currentUri === '/' ? 'active' : '' ?>">🏪 Catalogue Papeterie</a>
           </li>
-          <?php if (AuthService::hasRole(['Utilisateur', 'Gestionnaire', 'Administrateur'])): ?>
+          <?php if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])): ?>
             <li><a href="<?= $baseUrl ?>/clients"
                 class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
           <?php endif; ?>
