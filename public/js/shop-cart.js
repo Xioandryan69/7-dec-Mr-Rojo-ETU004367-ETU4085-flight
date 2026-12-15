@@ -21,7 +21,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
   const kiboSidebar = document.getElementById("kiboSidebar");
   if (toggleSidebarBtn && kiboSidebar) {
-    toggleSidebarBtn.addEventListener("click", () => kiboSidebar.classList.toggle("open"));
+    toggleSidebarBtn.addEventListener("click", () => {
+      const isOpen = kiboSidebar.classList.toggle("open");
+      toggleSidebarBtn.setAttribute("aria-expanded", String(isOpen));
+    });
   }
 
   function showToast(message, type = "info") {

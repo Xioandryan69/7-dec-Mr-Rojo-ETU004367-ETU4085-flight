@@ -39,7 +39,8 @@ $baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
 
     <div class="kibo-navbar">
       <div style="display:flex; align-items:center; gap:0.6rem;">
-        <button type="button" class="btn-kibo btn-kibo-outline mobile-menu-btn" id="toggleSidebarBtn">☰ Filtres</button>
+        <button type="button" class="btn-kibo btn-kibo-outline mobile-menu-btn" id="toggleSidebarBtn"
+          aria-expanded="false" aria-controls="kiboSidebar">☰ Menu</button>
         <a href="<?= $baseUrl ?>/" class="kibo-brand">
           <span class="kibo-brand-badge">KIBO</span>
           <span>PAPETERIE</span>
@@ -90,42 +91,27 @@ $baseUrl = ''; // Mettre '/public' si besoin selon VirtualHost
             <li><a href="<?= $baseUrl ?>/clients"
                 class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
           <?php endif; ?>
+          <?php if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])): ?>
+            <li><a href="<?= $baseUrl ?>/commandes"
+                class="<?= str_starts_with($currentUri, '/commandes') ? 'active' : '' ?>">📦 Commandes</a></li>
+          <?php endif; ?>
         </ul>
       </div>
 
-      <!-- Section Gestionnaire & Admin : CRUD Produits -->
-      <?php if (AuthService::hasRole(['Gestionnaire', 'Administrateur'])): ?>
-        <div class="sidebar-section">
-          <div class="sidebar-title">Navigation Boutique</div>
-          <ul class="sidebar-menu">
-            <li><a href="<?= $baseUrl ?>/" class="<?= $currentUri === '/' ? 'active' : '' ?>">🏪 Catalogue Papeterie</a>
-            </li>
-            <?php if (AuthService::hasRole(['Utilisateur', 'Gestionnaire', 'Administrateur'])): ?>
-              <li><a href="<?= $baseUrl ?>/commandes"
-                  class="<?= str_starts_with($currentUri, '/commandes') ? 'active' : '' ?>">📦 Commandes</a></li>
-              <li><a href="<?= $baseUrl ?>/clients"
-                  class="<?= str_starts_with($currentUri, '/clients') ? 'active' : '' ?>">👥 Gestion Clients</a></li>
-            <?php endif; ?>
-          </ul>
-        </div>
-      <?php endif; ?>
-
       <!-- Section Administrateur uniquement : Dashboard & Droits -->
       <?php if (AuthService::hasRole(['Administrateur'])): ?>
-        <?php if (AuthService::hasRole(['Administrateur'])): ?>
-          <div class="sidebar-section">
-            <div class="sidebar-title">Administration</div>
-            <ul class="sidebar-menu">
-              <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊
-                  Dashboard & Stats</a></li>
-              <li><a href="<?= $baseUrl ?>/dashboard/users"
-                  class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a>
-              </li>
-              <li><a href="<?= $baseUrl ?>/admin/journal"
-                  class="<?= str_starts_with($currentUri, '/admin/journal') ? 'active' : '' ?>">📜 Journal d'audit</a></li>
-            </ul>
-          </div>
-        <?php endif; ?>
+        <div class="sidebar-section">
+          <div class="sidebar-title">Administration</div>
+          <ul class="sidebar-menu">
+            <li><a href="<?= $baseUrl ?>/dashboard" class="<?= $currentUri === '/dashboard' ? 'active' : '' ?>">📊
+                Dashboard & Stats</a></li>
+            <li><a href="<?= $baseUrl ?>/dashboard/users"
+                class="<?= str_starts_with($currentUri, '/dashboard/users') ? 'active' : '' ?>">🛡️ Comptes & Rôles</a>
+            </li>
+            <li><a href="<?= $baseUrl ?>/admin/journal"
+                class="<?= str_starts_with($currentUri, '/admin/journal') ? 'active' : '' ?>">📜 Journal d'audit</a></li>
+          </ul>
+        </div>
       <?php endif; ?>
 
       <!-- Filtres catalogue (affichés si $categories est disponible) -->

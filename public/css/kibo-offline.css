@@ -183,6 +183,9 @@ a { text-decoration: none; color: inherit; }
   height: fit-content;
   position: sticky;
   top: 95px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sidebar-section { margin-bottom: 1.5rem; }
